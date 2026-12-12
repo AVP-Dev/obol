@@ -1,0 +1,157 @@
+<div align="center">
+  <img src="frontend/public/icon.svg" alt="Obol Logo" width="84" height="84" />
+  <h1>Obol</h1>
+  <p><strong>Персональная система учёта выполненных работ, заказов, оклада и выплат + Telegram-бот</strong></p>
+
+  <p>
+    <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?style=for-the-badge&logo=go&logoColor=white" />
+    <img alt="React" src="https://img.shields.io/badge/React-18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" />
+    <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
+    <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-3-0F172A?style=for-the-badge&logo=tailwind-css&logoColor=38BDF8" />
+    <img alt="SQLite WAL" src="https://img.shields.io/badge/SQLite-WAL-003B57?style=for-the-badge&logo=sqlite&logoColor=white" />
+    <img alt="Telegram Bot" src="https://img.shields.io/badge/Telegram_Bot-API-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" />
+    <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white" />
+    <img alt="PWA" src="https://img.shields.io/badge/PWA-Mobile_%26_Desktop-93000B?style=for-the-badge" />
+  </p>
+
+  <p>
+    <a href="#-возможности">Возможности</a> ·
+    <a href="#-архитектура-и-стек">Стек и структура</a> ·
+    <a href="#-быстрый-старт">Быстрый старт</a> ·
+    <a href="#-безопасность">Безопасность</a> ·
+    <a href="#-проверки-и-тесты">Тесты</a> ·
+    <a href="#-об-авторе">Об авторе</a>
+  </p>
+</div>
+
+---
+
+**Obol** — лёгкий self-hosted инструмент для личного учёта работы по нескольким независимым направлениям (основная работа по найму, подработки, фриланс/IT, монтаж и др.). Один Go-бинарник, единая база SQLite без внешних зависимостей, адаптивный PWA-интерфейс и встроенный Telegram-бот.
+
+---
+
+## ✨ Возможности
+
+- **Независимые рабочие профили (`work_profiles`):** для каждого направления настраиваются нужные разделы (*Заказы, Работы, Выплаты, Услуги*), валюта, рабочий график и правила расчёта дохода. Полная изоляция данных между профилями.
+- **Дашборд и План / Факт:** прозрачная формула месяца `Выполненные работы + Фиксированный оклад + Доп. начисления`, сравнение с прошлым месяцем и сводка активных и просроченных заказов.
+- **Календарь посещаемости и производственный календарь:** автоматический пересчёт оклада по рабочим дням, дате начала работы, больничным, отпускам, учёбе и переработкам; клик по дню открывает карточку дня со статусом, заметкой и списком работ.
+- **Учёт работ и мультивалюта:** быстрое добавление работ через модальное окно (включая офлайн-очередь в PWA), неизменяемый снимок тарифа в момент записи и поддержка нескольких валют (`BYN`, `USD`, `EUR`, `RUB`, `USDT`) внутри одного профиля.
+- **Выплаты (Аванс и Основная ЗП):** контроль ожидаемых и фактически полученных выплат, опция переноса аванса и основной ЗП на следующий месяц, дополнительные начисления (премии, командировочные, доплаты).
+- **Заказы и клиенты:** статусы, дедлайны, кастомные поля профиля, история изменений и привязка выполненных работ к заказу.
+- **Telegram-бот:** привязка аккаунта, быстрая запись работы, просмотр заказов и статистики, еженедельный/ежемесячный опрос посещаемости, ежедневные напоминания о заполнении работ с учётом графика и ротируемые бэкапы SQLite в Telegram (включая группы/топики).
+- **Нативный PWA-опыт:** светлая, тёмная и системная (`Авто`) темы, адаптивный bottom sheet на смартфонах, поддержка безопасных зон iOS/Android и защита от случайного выделения UI.
+
+---
+
+## 🧱 Архитектура и стек
+
+| Слой | Технологии |
+|---|---|
+| **Backend & Bot** | Go `1.26.x`, стандартная библиотека `net/http`, `modernc.org/sqlite` (CGO-free, WAL mode), `golang.org/x/crypto/bcrypt` |
+| **Frontend PWA** | React, TypeScript, Vite, Tailwind CSS, Service Worker (`sw.js`), Web App Manifest |
+| **Хранилище** | Единый файл SQLite + встроенные SQL-миграции (`backend/internal/db/migrations/`) и снимки `VACUUM INTO` |
+| **Деплой** | Docker / `docker-compose.yaml` или одиночный бинарник на Linux/ARM64 (`systemd`) |
+
+```text
+obol/
+├── backend/
+│   ├── cmd/obol/            # Точка входа HTTP-сервера, статики и Telegram-поллера
+│   └── internal/
+│       ├── accruals/        # Оклад, переопределения по месяцам и доп. начисления
+│       ├── analytics/       # Дашборд, итоги за месяц, сравнение периодов
+│       ├── auth/            # Bcrypt-авторизация и SHA-256 сессии
+│       ├── catalog/         # Услуги и тарифы по профилям
+│       ├── db/              # SQLite-подключение, миграции 001..005, VACUUM INTO
+│       ├── httpapi/         # REST API, middleware, rate-limiter, SPA-раздача
+│       ├── orders/          # Заказы, клиенты, кастомные поля и история статусов
+│       ├── profiles/        # Рабочие профили и календарь посещаемости
+│       ├── settings/        # Настройки, CSV-экспорт, ротируемые SQLite-бэкапы
+│       ├── telegram/        # Bot API клиент, поллер, напоминания, бэкапы
+│       └── timesheet/       # Записи выполненных работ (с неизменяемым снимком тарифа)
+├── frontend/                # React + Vite + Tailwind PWA
+├── docs/                    # Архитектура, ADR-решения, жизненный цикл и дизайн-система
+├── scripts/                 # Проверки (verify-project.sh, security-scan.sh)
+├── Dockerfile
+└── docker-compose.yaml
+```
+
+---
+
+## 🚀 Быстрый старт
+
+### Вариант 1: Docker Compose (рекомендуется для сервера)
+
+```bash
+docker compose up -d --build
+```
+
+Приложение будет доступно на `http://localhost:8080`, база SQLite сохраняется в том `obol_data`.
+
+### Вариант 2: Локальный запуск для разработки
+
+**Требования:** Go `1.26+`, Node.js `20+`.
+
+```bash
+# 1. Сборка фронтенда
+cd frontend
+npm ci
+npm run build
+cd ..
+
+# 2. Запуск бэкенда (раздаёт API + собранный frontend/dist)
+cd backend
+OBOL_STATIC_DIR=../frontend/dist OBOL_DB_PATH=./data/obol.sqlite go run ./cmd/obol
+```
+
+Откройте `http://localhost:8080` и при первом входе создайте учётную запись владельца.
+
+### Основные переменные окружения
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `OBOL_ADDR` | `:8080` | Адрес и порт HTTP-сервера |
+| `OBOL_DB_PATH` | `./data/obol.sqlite` | Путь к файлу SQLite |
+| `OBOL_STATIC_DIR` | `./dist` | Директория собранного фронтенда |
+| `TELEGRAM_BOT_TOKEN` | — | Опциональный токен бота (также настраивается прямо в UI) |
+
+---
+
+## 🔐 Безопасность
+
+- Пароли хранятся только в виде `bcrypt`-хэшей, токены сессий — в виде `SHA-256` хэшей в SQLite; cookie устанавливается с `HttpOnly` и `SameSite=Lax` (`Secure` при HTTPS / `X-Forwarded-Proto: https`).
+- Встроенный rate-limiter на `POST /api/auth/login` (блокировка после 8 неудачных попыток в минуту с одного IP -> `429 Too Many Requests`).
+- Параметризованные SQL-запросы во всех сервисах, ограничение размера JSON-тела (`2 МБ`), маскировка токена Telegram-бота в транспортных ошибках и экранирование формул при экспорте CSV.
+- При публикации в публичный интернет рекомендуется запускать за HTTPS reverse proxy (Caddy / Nginx).
+
+---
+
+## 🧪 Проверки и тесты
+
+Единый скрипт полной проверки проекта (Go `vet`, unit/integration-тесты бэкенда, TypeScript `typecheck`, production-сборка Vite и скан секретов):
+
+```bash
+./scripts/verify-project.sh
+```
+
+Отдельные команды:
+
+```bash
+cd backend && go vet ./... && go test ./...
+cd frontend && npm run typecheck && npm run build
+./scripts/security-scan.sh
+```
+
+---
+
+## 👤 Об авторе
+
+**AVPdev** — разработка программного обеспечения, веб-сервисов, PWA-приложений и автоматизации процессов.
+
+- 🌐 Сайт: [avpdev.com](https://avpdev.com/)
+- 💼 GitHub: [@AVP-Dev](https://github.com/AVP-Dev)
+
+---
+
+<div align="center">
+<sub>AVPdev · Software Development &amp; Automation · <a href="https://avpdev.com/">avpdev.com</a></sub>
+</div>

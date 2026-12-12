@@ -1,0 +1,347 @@
+<!DOCTYPE html><html lang="ru"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Настройки — Obol</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-crimson': '#B91C1C',
+        'brand-sage': '#3F6212',
+        'light-primary': '#93000B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B91C1C',
+        'light-on-primary-container': '#FFCDC7',
+        'light-secondary': '#456818',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#C2ED8D',
+        'light-on-secondary-container': '#1E3700',
+        'light-tertiary': '#00497F',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#0061A6',
+        'light-on-tertiary-container': '#C1DBFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F5',
+        'light-on-background': '#1F1B17',
+        'light-surface': '#FFF8F5',
+        'light-surface-dim': '#E2D8D2',
+        'light-surface-bright': '#FFF8F5',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EB',
+        'light-surface-container': '#F6ECE6',
+        'light-surface-container-high': '#F0E6E0',
+        'light-surface-container-highest': '#EAE1DA',
+        'light-on-surface': '#1F1B17',
+        'light-surface-variant': '#FFDAD6',
+        'light-on-surface-variant': '#5B403D',
+        'light-outline': '#8F6F6C',
+        'light-outline-variant': '#E4BEB9',
+        'light-inverse-surface': '#342F2B',
+        'light-inverse-on-surface': '#F9EFE8',
+        'light-inverse-primary': '#FFB4AB',
+        'dark-primary': '#FFB4AB',
+        'dark-on-primary': '#690005',
+        'dark-primary-container': '#B91C1C',
+        'dark-on-primary-container': '#FFCDC7',
+        'dark-secondary': '#A9D477',
+        'dark-on-secondary': '#1E3700',
+        'dark-secondary-container': '#305201',
+        'dark-on-secondary-container': '#C5F090',
+        'dark-tertiary': '#A0CAFF',
+        'dark-on-tertiary': '#003259',
+        'dark-tertiary-container': '#0061A6',
+        'dark-on-tertiary-container': '#C1DBFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#17130F',
+        'dark-on-background': '#EAE1DA',
+        'dark-surface': '#17130F',
+        'dark-surface-dim': '#17130F',
+        'dark-surface-bright': '#3E3834',
+        'dark-surface-container-lowest': '#110D0A',
+        'dark-surface-container-low': '#1F1B17',
+        'dark-surface-container': '#231F1B',
+        'dark-surface-container-high': '#2E2925',
+        'dark-surface-container-highest': '#393430',
+        'dark-on-surface': '#EAE1DA',
+        'dark-surface-variant': '#5B403D',
+        'dark-on-surface-variant': '#E4BEB9',
+        'dark-outline': '#AB8985',
+        'dark-outline-variant': '#5B403D',
+        'dark-inverse-surface': '#EAE1DA',
+        'dark-inverse-on-surface': '#342F2B',
+        'dark-inverse-primary': '#B91C1C',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'section': '24px',
+      },
+      fontFamily: {
+        'display': ['"Montserrat"', 'sans-serif'],
+        'headline': ['"Montserrat"', 'sans-serif'],
+        'title': ['"Onest"', 'sans-serif'],
+        'body': ['"Onest"', 'sans-serif'],
+        'label': ['"Onest"', 'sans-serif'],
+        'mono': ['"Roboto Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&amp;family=Onest:wght@400;500;600&amp;family=Roboto+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex bg-light-surface dark:bg-dark-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Persistent Sidebar -->
+    <aside class="w-64 shrink-0 min-h-[1024px] border-r border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex flex-col justify-between p-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-xl">
+        <div class="flex items-center gap-md px-sm py-xs">
+          <svg width="32" height="32" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="shrink-0">
+            <circle cx="18" cy="18" r="13.5" stroke-width="5" class="stroke-light-on-surface dark:stroke-dark-on-surface"></circle>
+            <circle cx="18" cy="18" r="5.5" class="fill-brand-crimson dark:fill-dark-primary"></circle>
+          </svg>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface leading-none" data-design-text-token="title-md">Obol</span>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">Учёт работ · BYN</span>
+          </div>
+        </div>
+
+        <nav aria-label="Основные разделы" class="flex flex-col gap-xs">
+          <a href="#dashboard" class="flex items-center gap-md px-md py-sm rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">dashboard</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Дашборд</span>
+          </a>
+          <a href="#orders" class="flex items-center justify-between gap-md px-md py-sm rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="flex items-center gap-md">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">assignment</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Заказы</span>
+            </span>
+            <span class="px-xs py-xs rounded-sm bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-mono text-mono-sm" data-design-text-token="mono-sm">1</span>
+          </a>
+          <a href="#timesheet" class="flex items-center gap-md px-md py-sm rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">edit_calendar</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Табель</span>
+          </a>
+          <a href="#work-history" class="flex items-center gap-md px-md py-sm rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">history</span>
+            <span class="font-label text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Проделанная работа</span>
+          </a>
+          <a href="#accruals" class="flex items-center gap-md px-md py-sm rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">payments</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Начисления</span>
+          </a>
+          <a href="#catalog" class="flex items-center gap-md px-md py-sm rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">category</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Справочник работ</span>
+          </a>
+          <a href="#settings" aria-current="page" class="flex items-center gap-md px-md py-sm rounded bg-light-surface-container-lowest dark:bg-dark-surface-container-highest border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary">
+            <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">settings</span>
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Настройки</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="flex flex-col gap-sm pt-lg border-t border-light-outline-variant dark:border-dark-outline-variant">
+        <div class="flex items-center justify-between gap-sm px-xs">
+          <div class="flex items-center gap-xs">
+            <span class="material-symbols-outlined text-body-md text-light-secondary dark:text-dark-secondary" aria-hidden="true">send</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Telegram-бот</span>
+          </div>
+          <span class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Активен</span>
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-sm px-xs">
+          <div class="flex items-center gap-xs">
+            <span class="material-symbols-outlined text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">database</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">SQLite</span>
+          </div>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">14.2 МБ</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="px-xl py-lg border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface flex flex-wrap items-center justify-between gap-lg">
+        <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-lg">Настройки</h1>
+
+        <div role="tablist" aria-label="Тема оформления" class="inline-flex items-center p-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container">
+          <button role="tab" type="button" data-theme-mode="light" aria-selected="true" class="theme-tab inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant dark:bg-dark-surface-container-highest dark:text-dark-on-surface dark:border-dark-outline-variant whitespace-nowrap">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">light_mode</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Светлая</span>
+          </button>
+          <button role="tab" type="button" data-theme-mode="dark" aria-selected="false" class="theme-tab inline-flex items-center gap-xs px-sm py-xs rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant whitespace-nowrap">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">dark_mode</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Тёмная</span>
+          </button>
+          <button role="tab" type="button" data-theme-mode="auto" aria-selected="false" class="theme-tab inline-flex items-center gap-xs px-sm py-xs rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant whitespace-nowrap">
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">contrast</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Авто</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="p-xl grid grid-cols-1 lg:grid-cols-2 gap-lg max-w-6xl w-full items-start">
+        <!-- Work Profiles Management -->
+        <section aria-label="Управление рабочими профилями" class="p-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Рабочие профили</h2>
+            <button type="button" class="px-md py-xs rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">+ Профиль</button>
+          </div>
+
+          <div class="flex flex-col gap-sm">
+            <div class="p-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-sm">
+              <div>
+                <div class="font-title text-title-md">Монтажные работы</div>
+                <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Табель, выезды, тарифы, оклад</div>
+              </div>
+              <button type="button" class="font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline">Настроить</button>
+            </div>
+            <div class="p-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-sm">
+              <div>
+                <div class="font-title text-title-md">IT-разработка</div>
+                <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Заказы, клиенты, дедлайны, часы</div>
+              </div>
+              <button type="button" class="font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline">Настроить</button>
+            </div>
+            <div class="p-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-sm">
+              <div>
+                <div class="font-title text-title-md">Подработка</div>
+                <div class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Заявки, фиксированная оплата</div>
+              </div>
+              <button type="button" class="font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline">Настроить</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Telegram Integration -->
+        <section aria-label="Привязка Telegram" class="p-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Telegram-бот</h2>
+            <span class="px-sm py-xs rounded-sm bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-label text-label-sm">Подключён</span>
+          </div>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Учёт работ, управление заказами и уведомления о дедлайнах через единый API.</p>
+          <div class="p-md rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+            <span class="font-mono text-mono-sm">@obol_work_bot · ID 4928173</span>
+            <button type="button" class="font-label text-label-sm text-light-error dark:text-dark-error hover:underline">Отвязать</button>
+          </div>
+        </section>
+
+        <!-- Auth & Security -->
+        <section aria-label="Логин и пароль" class="p-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-md">
+          <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Учётная запись</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-md">
+            <div class="flex flex-col gap-xs">
+              <label for="set-login" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Логин</label>
+              <input id="set-login" type="text" value="admin" class="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm focus:ring-0">
+            </div>
+            <div class="flex flex-col gap-xs">
+              <label for="set-pass" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Новый пароль</label>
+              <input id="set-pass" type="password" placeholder="••••••••" class="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm focus:ring-0">
+            </div>
+          </div>
+          <button type="button" class="self-start h-9 px-lg rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm">Обновить доступ</button>
+        </section>
+
+        <!-- SQLite Backup & Export -->
+        <section aria-label="Резервное копирование SQLite" class="p-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-md">
+          <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">База данных SQLite и экспорт</h2>
+          <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Единая локальная база obol.sqlite (14.2 МБ). Последний бэкап: сегодня в 09:00.</p>
+          <div class="flex flex-wrap items-center gap-sm">
+            <button type="button" class="h-9 px-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-sm">Скачать SQLite (.db)</button>
+            <button type="button" class="h-9 px-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-sm">Экспорт отчёта (CSV)</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeButtons = document.querySelectorAll('.theme-tab');
+      function applyTheme(mode) {
+        let isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        root.classList.toggle('dark', isDark);
+        themeButtons.forEach((btn) => {
+          const active = btn.dataset.themeMode === mode;
+          btn.setAttribute('aria-selected', active ? 'true' : 'false');
+          btn.classList.toggle('bg-light-surface-container-lowest', active);
+          btn.classList.toggle('text-light-on-surface', active);
+          btn.classList.toggle('border', active);
+          btn.classList.toggle('border-light-outline-variant', active);
+          btn.classList.toggle('dark:bg-dark-surface-container-highest', active);
+          btn.classList.toggle('dark:text-dark-on-surface', active);
+          btn.classList.toggle('dark:border-dark-outline-variant', active);
+          btn.classList.toggle('text-light-on-surface-variant', !active);
+          btn.classList.toggle('dark:text-dark-on-surface-variant', !active);
+        });
+        try { localStorage.setItem('obol_theme', mode); } catch (e) {}
+      }
+      themeButtons.forEach((btn) => btn.addEventListener('click', () => applyTheme(btn.dataset.themeMode)));
+      let savedTheme = 'light';
+      try { savedTheme = localStorage.getItem('obol_theme') || 'light'; } catch (e) {}
+      applyTheme(savedTheme);
+    })();
+  </script>
+
+
+</body></html>

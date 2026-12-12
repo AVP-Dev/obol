@@ -1,0 +1,6 @@
+# name	layer	required	command
+go-vet	static	1	cd backend && go vet ./...
+go-test	positive	1	cd backend && go test -race ./...
+frontend-typecheck	static	1	cd frontend && npm run typecheck
+frontend-build	build	1	cd frontend && npm run build
+security-secrets	security	1	./scripts/security-scan.sh
