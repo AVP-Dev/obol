@@ -145,6 +145,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/salary/override", s.requireAuth(s.handleDeleteSalaryOverride))
 	mux.HandleFunc("GET /api/accruals/calendar", s.requireAuth(s.handleGetAttendanceCalendar))
 	mux.HandleFunc("PUT /api/accruals/calendar/day", s.requireAuth(s.handleSetDayStatus))
+	mux.HandleFunc("POST /api/accruals/calendar/events", s.requireAuth(s.handleAddDayEvent))
+	mux.HandleFunc("DELETE /api/accruals/calendar/events/{id}", s.requireAuth(s.handleDeleteDayEvent))
 	mux.HandleFunc("POST /api/accruals/payouts/confirm", s.requireAuth(s.handleConfirmPayout))
 	mux.HandleFunc("POST /api/accruals/payouts/reset", s.requireAuth(s.handleResetPayout))
 	mux.HandleFunc("POST /api/periods/close", s.requireAuth(s.handleCloseMonth))
@@ -872,6 +874,33 @@ func (s *Server) handleSetDayStatus(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	if err := s.accruals.SetDayStatuses(r.Context(), user.ID, input); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleAddDayEvent(w http.ResponseWriter, r *http.Request, user *auth.User) {
+	var input accruals.DayEventInput
+	if err := decodeJSON(r, &input); err != nil {
+		writeError(w, err)
+		return
+	}
+	ev, err := s.accruals.AddDayEvent(r.Context(), user.ID, input)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, ev)
+}
+
+func (s *Server) handleDeleteDayEvent(w http.ResponseWriter, r *http.Request, user *auth.User) {
+	id, err := parsePathID(r, "id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.accruals.DeleteDayEvent(r.Context(), user.ID, id); err != nil {
 		writeError(w, err)
 		return
 	}

@@ -249,6 +249,12 @@ export interface AccrualsOverview {
   payouts: SalaryPayout[];
 }
 
+export interface DayEvent {
+  id: number;
+  work_date: string;
+  title: string;
+}
+
 export interface AttendanceDay {
   date: string;
   weekday: number;
@@ -256,6 +262,7 @@ export interface AttendanceDay {
   calendar_kind: number;
   status?: string;
   note?: string;
+  events?: DayEvent[];
 }
 
 export interface AttendanceCalendar {
@@ -526,6 +533,10 @@ export const api = {
     request<AttendanceCalendar>(`/api/accruals/calendar?month=${encodeURIComponent(month)}&profile_id=${profileId}`),
   setDayStatus: (payload: { profile_id: number; work_date?: string; from_date?: string; to_date?: string; status: string; note?: string }) =>
     request<{ ok: boolean }>('/api/accruals/calendar/day', { method: 'PUT', body: JSON.stringify(payload) }),
+  addDayEvent: (payload: { profile_id: number; work_date: string; title: string }) =>
+    request<DayEvent>('/api/accruals/calendar/events', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteDayEvent: (eventId: number) =>
+    request<{ ok: boolean }>(`/api/accruals/calendar/events/${eventId}`, { method: 'DELETE' }),
   confirmPayout: (payload: { profile_id: number; year_month: string; kind: 'advance' | 'final'; actual_amount?: number; paid_date?: string; note?: string }) =>
     request<SalaryPayout>('/api/accruals/payouts/confirm', { method: 'POST', body: JSON.stringify(payload) }),
   resetPayout: (payload: { profile_id: number; year_month: string; kind: 'advance' | 'final' }) =>

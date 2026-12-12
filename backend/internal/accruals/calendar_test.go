@@ -232,3 +232,70 @@ func TestIsDayOffParsesContiguousAndCommaResponses(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDayNoteEmptyStatusAndEvents(t *testing.T) {
+	svc, psvc, userID, ctx := newCalendarTestService(t)
+	prof := makeSalaryProfile(t, ctx, psvc, svc, userID, func(pr *profiles.PaymentRules) {
+		pr.UseAttendanceCalendar = true
+	}, 2000)
+
+	// Regression: saving a note with empty status ("По графику") must not fail CHECK constraint.
+	if err := svc.SetDayStatuses(ctx, userID, DayStatusInput{
+		ProfileID: prof.ID,
+		WorkDate:  "2026-12-03",
+		Status:    "",
+		Note:      "Выезд к клиенту",
+	}); err != nil {
+		t.Fatalf("SetDayStatuses with empty status and note: %v", err)
+	}
+
+	// Multiple important events on the same day.
+	ev1, err := svc.AddDayEvent(ctx, userID, DayEventInput{
+		ProfileID: prof.ID,
+		WorkDate:  "2026-12-05",
+		Title:     "Сдал этап",
+	})
+	if err != nil {
+		t.Fatalf("AddDayEvent 1: %v", err)
+	}
+	ev2, err := svc.AddDayEvent(ctx, userID, DayEventInput{
+		ProfileID: prof.ID,
+		WorkDate:  "2026-12-05",
+		Title:     "Созвон с заказчиком",
+	})
+	if err != nil {
+		t.Fatalf("AddDayEvent 2: %v", err)
+	}
+
+	cal, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-12")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar: %v", err)
+	}
+	var found bool
+	for _, d := range cal.Days {
+		if d.Date == "2026-12-05" {
+			found = true
+			if len(d.Events) != 2 || d.Events[0].Title != "Сдал этап" || d.Events[1].Title != "Созвон с заказчиком" {
+				t.Fatalf("unexpected events on 2026-12-05: %+v", d.Events)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("2026-12-05 not found in calendar")
+	}
+
+	if err := svc.DeleteDayEvent(ctx, userID, ev1.ID); err != nil {
+		t.Fatalf("DeleteDayEvent: %v", err)
+	}
+	cal2, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-12")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar after delete: %v", err)
+	}
+	for _, d := range cal2.Days {
+		if d.Date == "2026-12-05" {
+			if len(d.Events) != 1 || d.Events[0].ID != ev2.ID {
+				t.Fatalf("expected only ev2 after delete, got %+v", d.Events)
+			}
+		}
+	}
+}

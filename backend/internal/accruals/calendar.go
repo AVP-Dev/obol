@@ -34,13 +34,26 @@ func IsValidDayStatus(s string) bool {
 	}
 }
 
+type DayEvent struct {
+	ID       int64  `json:"id"`
+	WorkDate string `json:"work_date"`
+	Title    string `json:"title"`
+}
+
+type DayEventInput struct {
+	ProfileID int64  `json:"profile_id"`
+	WorkDate  string `json:"work_date"`
+	Title     string `json:"title"`
+}
+
 type CalendarDay struct {
-	Date         string `json:"date"`
-	Weekday      int    `json:"weekday"`
-	Scheduled    bool   `json:"scheduled"`
-	CalendarKind int    `json:"calendar_kind"`
-	Status       string `json:"status,omitempty"`
-	Note         string `json:"note,omitempty"`
+	Date         string     `json:"date"`
+	Weekday      int        `json:"weekday"`
+	Scheduled    bool       `json:"scheduled"`
+	CalendarKind int        `json:"calendar_kind"`
+	Status       string     `json:"status,omitempty"`
+	Note         string     `json:"note,omitempty"`
+	Events       []DayEvent `json:"events,omitempty"`
 }
 
 type MonthCalendar struct {
@@ -145,6 +158,27 @@ func (s *Service) loadDayStatuses(ctx context.Context, profileID int64, ym strin
 			return nil, err
 		}
 		out[d] = r
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) loadDayEvents(ctx context.Context, profileID int64, ym string) (map[string][]DayEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, work_date, title FROM profile_day_events
+		WHERE profile_id = ? AND work_date >= ? AND work_date < ?
+		ORDER BY id ASC
+	`, profileID, ym+"-01", nextMonthYM(ym)+"-01")
+	if err != nil {
+		return nil, fmt.Errorf("load day events: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]DayEvent{}
+	for rows.Next() {
+		var ev DayEvent
+		if err := rows.Scan(&ev.ID, &ev.WorkDate, &ev.Title); err != nil {
+			return nil, err
+		}
+		out[ev.WorkDate] = append(out[ev.WorkDate], ev)
 	}
 	return out, rows.Err()
 }
@@ -355,6 +389,10 @@ func (s *Service) computeMonthAsOf(ctx context.Context, cfg attendanceConfig, pr
 	if err != nil {
 		return nil, err
 	}
+	eventsByDate, err := s.loadDayEvents(ctx, profileID, ym)
+	if err != nil {
+		return nil, err
+	}
 	kinds := map[string]int{}
 	source := "off"
 	if cfg.UseProductionCalendar {
@@ -374,7 +412,7 @@ func (s *Service) computeMonthAsOf(ctx context.Context, cfg attendanceConfig, pr
 		}
 		st := statuses[date]
 		sched := scheduledDay(day, cfg, kind, hasKind, st.status)
-		cd := CalendarDay{Date: date, Weekday: isoWeekday(day), Scheduled: sched, CalendarKind: kindVal, Status: st.status, Note: st.note}
+		cd := CalendarDay{Date: date, Weekday: isoWeekday(day), Scheduled: sched, CalendarKind: kindVal, Status: st.status, Note: st.note, Events: eventsByDate[date]}
 		mc.Days = append(mc.Days, cd)
 		if sched {
 			norm++
@@ -485,4 +523,54 @@ func (s *Service) SetDayStatuses(ctx context.Context, userID int64, input DaySta
 		}
 	}
 	return nil
+}
+
+// AddDayEvent appends an important event/note to a specific day.
+func (s *Service) AddDayEvent(ctx context.Context, userID int64, input DayEventInput) (*DayEvent, error) {
+	if err := s.profiles.VerifyOwnership(ctx, userID, input.ProfileID); err != nil {
+		return nil, err
+	}
+	workDate := strings.TrimSpace(input.WorkDate)
+	if _, err := time.Parse("2006-01-02", workDate); err != nil {
+		return nil, model.NewValidationError("некорректная дата, ожидается формат YYYY-MM-DD")
+	}
+	title := strings.TrimSpace(input.Title)
+	if title == "" {
+		return nil, model.NewValidationError("введите текст события")
+	}
+	if err := s.EnsureMonthOpen(ctx, userID, input.ProfileID, workDate[:7]); err != nil {
+		return nil, err
+	}
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO profile_day_events (profile_id, work_date, title)
+		VALUES (?, ?, ?)
+	`, input.ProfileID, workDate, title)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return &DayEvent{ID: id, WorkDate: workDate, Title: title}, nil
+}
+
+// DeleteDayEvent removes an important event by ID after verifying ownership and open period.
+func (s *Service) DeleteDayEvent(ctx context.Context, userID, eventID int64) error {
+	var profileID int64
+	var workDate string
+	err := s.db.QueryRowContext(ctx, `SELECT profile_id, work_date FROM profile_day_events WHERE id = ?`, eventID).Scan(&profileID, &workDate)
+	if err != nil {
+		return fmt.Errorf("%w: событие не найдено", model.ErrNotFound)
+	}
+	if err := s.profiles.VerifyOwnership(ctx, userID, profileID); err != nil {
+		return err
+	}
+	if len(workDate) >= 7 {
+		if err := s.EnsureMonthOpen(ctx, userID, profileID, workDate[:7]); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM profile_day_events WHERE id = ?`, eventID)
+	return err
 }

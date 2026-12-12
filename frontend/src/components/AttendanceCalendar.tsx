@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, AttendanceCalendar as CalendarData, Profile, WorkEntry } from '../api/client';
+import { api, AttendanceCalendar as CalendarData, DayEvent, Profile, WorkEntry } from '../api/client';
 type CalendarDay = CalendarData['days'][number];
 import { useApp } from '../context/AppContext';
 import { currentMonthISO, formatDateRU, formatMoney, formatMonthLabel, formatQty, shiftMonth, todayISO } from '../utils/format';
@@ -26,13 +26,14 @@ export const ATTENDANCE_STATUS_LABELS: Record<string, string> = {
 };
 
 const STATUS_STYLES: Record<string, string> = {
-  sick: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
-  unpaid: 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
-  vacation: 'bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container',
-  study: 'bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container',
-  extra: 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
-  working: 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
-  worked: 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
+  sick: 'border-light-error/40 dark:border-dark-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+  unpaid: 'border-light-error/40 dark:border-dark-error/40 bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container',
+  vacation: 'border-light-tertiary/40 dark:border-dark-tertiary/40 bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container',
+  study: 'border-light-tertiary/40 dark:border-dark-tertiary/40 bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container',
+  extra: 'border-light-secondary/40 dark:border-dark-secondary/40 bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
+  working: 'border-light-secondary/40 dark:border-dark-secondary/40 bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
+  worked: 'border-light-secondary/40 dark:border-dark-secondary/40 bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container',
+  day_off: 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-high/60 dark:bg-dark-surface-container-high/60 text-light-on-surface-variant dark:text-dark-on-surface-variant',
 };
 
 interface Props {
@@ -52,9 +53,12 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
   const [entriesByDate, setEntriesByDate] = useState<Record<string, WorkEntry[]>>({});
   const [dayModal, setDayModal] = useState<CalendarDay | null>(null);
   const [modalStatus, setModalStatus] = useState('');
-  const [modalNote, setModalNote] = useState('');
+  const [modalEvents, setModalEvents] = useState<DayEvent[]>([]);
+  const [newEventTitle, setNewEventTitle] = useState('');
+  const [modalError, setModalError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [eventBusy, setEventBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -82,26 +86,70 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
   const openDayModal = (day: CalendarDay) => {
     setDayModal(day);
     setModalStatus(day.status || '');
-    setModalNote(day.note || '');
+    setModalEvents(day.events ?? []);
+    setNewEventTitle('');
+    setModalError('');
+  };
+
+  const handleAddEvent = async () => {
+    if (!dayModal || eventBusy) return;
+    const title = newEventTitle.trim();
+    if (!title) {
+      setModalError('Введите текст события');
+      return;
+    }
+    setEventBusy(true);
+    setModalError('');
+    try {
+      const created = await api.addDayEvent({
+        profile_id: profileId,
+        work_date: dayModal.date,
+        title,
+      });
+      setModalEvents((prev) => [...prev, created]);
+      setNewEventTitle('');
+      await load();
+      bumpDataVersion();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Ошибка добавления события');
+    } finally {
+      setEventBusy(false);
+    }
+  };
+
+  const handleDeleteEvent = async (eventId: number) => {
+    if (eventBusy) return;
+    setEventBusy(true);
+    setModalError('');
+    try {
+      await api.deleteDayEvent(eventId);
+      setModalEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+      await load();
+      bumpDataVersion();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Ошибка удаления события');
+    } finally {
+      setEventBusy(false);
+    }
   };
 
   const handleSaveDay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dayModal || busy) return;
     setBusy(true);
-    setError('');
+    setModalError('');
     try {
       await api.setDayStatus({
         profile_id: profileId,
         work_date: dayModal.date,
         status: modalStatus,
-        note: modalNote.trim(),
+        note: dayModal.note || '',
       });
       setDayModal(null);
       await load();
       bumpDataVersion();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка сохранения дня');
+      setModalError(err instanceof Error ? err.message : 'Ошибка сохранения дня');
     } finally {
       setBusy(false);
     }
@@ -215,15 +263,21 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
           const isHoliday = day.calendar_kind === 1 && !day.scheduled;
           const isWeekdayHoliday = day.calendar_kind === 1 && day.weekday <= 5 && !day.scheduled;
           const dayWorks = entriesByDate[day.date] || [];
+          const dayEvents = day.events ?? [];
           const hasNote = Boolean(day.note && day.note.trim() !== '');
+          const eventCount = dayEvents.length + (hasNote ? 1 : 0);
+          const eventsTooltip = [
+            ...dayEvents.map((ev) => ev.title),
+            ...(hasNote && day.note ? [day.note] : []),
+          ].join('; ');
 
           return (
             <button
               key={day.date}
               type="button"
               onClick={() => openDayModal(day)}
-              title={`${day.date}${isToday ? ' (Сегодня)' : ''}${dayWorks.length > 0 ? ` · работ: ${dayWorks.length}` : ''}${hasNote ? ` · ${day.note}` : ''}`}
-              className={`min-h-12 min-w-0 overflow-hidden rounded border p-xs flex flex-col items-stretch justify-between gap-xs text-left transition-colors ${
+              title={`${day.date}${isToday ? ' (Сегодня)' : ''}${dayWorks.length > 0 ? ` · работ: ${dayWorks.length}` : ''}${eventsTooltip ? ` · ${eventsTooltip}` : ''}`}
+              className={`min-h-12 min-w-0 overflow-hidden rounded border p-xs flex flex-col items-stretch justify-between gap-xs text-left transition-colors hover:border-light-primary/60 dark:hover:border-dark-primary/60 ${
                 isBeforeStart ? 'opacity-45 ' : ''
               }${
                 isToday ? 'ring-2 ring-light-primary dark:ring-dark-primary ring-offset-1 ' : ''
@@ -232,8 +286,8 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                 (day.scheduled
                   ? 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container'
                   : isHoliday
-                    ? 'border-light-error/30 dark:border-dark-error/30 bg-light-error-container/20 dark:bg-dark-error-container/15'
-                    : 'border-transparent bg-light-surface-container-lowest dark:bg-dark-surface-container-low')
+                    ? 'border-light-error/40 dark:border-dark-error/40 bg-light-error-container/20 dark:bg-dark-error-container/15'
+                    : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low')
               }`}
             >
               <div className="flex items-center justify-between gap-xs min-w-0">
@@ -259,8 +313,13 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                       ●{dayWorks.length > 1 ? dayWorks.length : ''}
                     </span>
                   )}
-                  {hasNote && (
-                    <span className="w-2 h-2 rounded-full bg-light-tertiary dark:bg-dark-tertiary" title="Есть заметка" />
+                  {eventCount > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 px-1 rounded-sm bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container font-mono text-[10px] leading-tight"
+                      title={eventsTooltip || 'Есть события'}
+                    >
+                      ★{eventCount > 1 ? eventCount : ''}
+                    </span>
                   )}
                 </div>
               </div>
@@ -325,17 +384,60 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
               </div>
             </div>
 
+            {modalError && (
+              <div role="alert" className="p-sm rounded bg-light-error-container text-light-on-error-container font-body text-body-sm">
+                {modalError}
+              </div>
+            )}
+
             <div className="flex flex-col gap-xs">
               <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Заметка / важное событие за день
+                Важные события ({modalEvents.length})
               </label>
-              <input
-                type="text"
-                placeholder="Например: Сдал этап, выезд к клиенту..."
-                value={modalNote}
-                onChange={(e) => setModalNote(e.target.value)}
-                className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm focus:ring-0"
-              />
+              <div className="flex gap-xs">
+                <input
+                  type="text"
+                  placeholder="Например: Сдал этап, выезд к клиенту..."
+                  value={newEventTitle}
+                  onChange={(e) => setNewEventTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddEvent();
+                    }
+                  }}
+                  className="flex-1 min-w-0 h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm focus:ring-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleAddEvent()}
+                  disabled={eventBusy || !newEventTitle.trim()}
+                  className="h-9 px-md rounded border border-light-primary text-light-primary dark:border-dark-primary dark:text-dark-primary font-label text-label-sm hover:bg-light-primary/10 dark:hover:bg-dark-primary/10 disabled:opacity-45 shrink-0"
+                >
+                  Добавить
+                </button>
+              </div>
+              {modalEvents.length > 0 && (
+                <ul className="flex flex-col gap-xs max-h-36 overflow-y-auto pt-xs">
+                  {modalEvents.map((ev) => (
+                    <li
+                      key={ev.id}
+                      className="flex items-center justify-between gap-sm px-sm py-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm"
+                    >
+                      <span className="min-w-0 break-words">{ev.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteEvent(ev.id)}
+                        disabled={eventBusy}
+                        aria-label={`Удалить событие: ${ev.title}`}
+                        className="w-6 h-6 inline-flex items-center justify-center rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-body-md">close</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div className="p-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-sm">
