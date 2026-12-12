@@ -571,6 +571,7 @@ export const SettingsPage: React.FC = () => {
         )}
 
         {settingsTab === 'system' && (
+        <>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-lg items-start">
           {/* Left Column: Telegram Bot + Account */}
           <div className="flex flex-col gap-lg">
@@ -1012,6 +1013,18 @@ export const SettingsPage: React.FC = () => {
           </section>
           </div>
         </div>
+        <footer className="pt-sm text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          Obol v1.0.0 · AVPdev · Software Development &amp; Automation ·{' '}
+          <a
+            href="https://avpdev.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-light-primary dark:text-dark-primary hover:underline"
+          >
+            avpdev.com
+          </a>
+        </footer>
+        </>
         )}
       </main>
 
