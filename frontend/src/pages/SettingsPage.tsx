@@ -264,13 +264,17 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleUpdateCredentials = async (e: React.FormEvent) => {
+  const handleUpdateCredentials = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const current = String(formData.get('current_password') ?? currentPassword);
+    const login = String(formData.get('username') ?? loginInput);
+    const next = String(formData.get('new_password') ?? newPassword);
     try {
       await api.updateCredentials({
-        current_password: currentPassword,
-        username: loginInput,
-        new_password: newPassword,
+        current_password: current,
+        username: login,
+        new_password: next,
       });
       setCurrentPassword('');
       setNewPassword('');
@@ -545,8 +549,10 @@ export const SettingsPage: React.FC = () => {
                   </label>
                   <input
                     id="set-login"
+                    name="username"
                     type="text"
                     required
+                    autoComplete="username"
                     value={loginInput}
                     onChange={(e) => setLoginInput(e.target.value)}
                     className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm focus:ring-0"
@@ -558,8 +564,10 @@ export const SettingsPage: React.FC = () => {
                   </label>
                   <input
                     id="set-cur-pass"
+                    name="current_password"
                     type="password"
                     required
+                    autoComplete="current-password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm focus:ring-0"
@@ -571,8 +579,10 @@ export const SettingsPage: React.FC = () => {
                   </label>
                   <input
                     id="set-pass"
+                    name="new_password"
                     type="password"
-                    placeholder="••••••••"
+                    placeholder="Оставьте пустым, если не меняете"
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm focus:ring-0"

@@ -372,7 +372,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Main Content */}
       <div ref={mainScrollRef} className="flex-1 flex flex-col min-w-0 overflow-y-auto overscroll-contain md:overflow-visible">
         {/* Unified Desktop Top Bar (stable across all pages) */}
-        <header className="hidden md:flex shrink-0 h-16 px-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface items-center justify-between gap-md">
+        <header className="hidden md:flex sticky top-0 z-20 shrink-0 h-16 px-xl border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface items-center justify-between gap-md">
           <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface truncate">
             {NAV_ITEMS.find((n) => n.id === page)?.label ?? 'Obol'}
           </h1>
