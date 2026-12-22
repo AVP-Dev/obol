@@ -1,5 +1,5 @@
 # Stage 1: Build Frontend PWA
-FROM node:22-alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci
@@ -7,15 +7,17 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build Go Backend (pure Go modernc.org/sqlite, CGO_ENABLED=0)
-FROM golang:1.26-alpine AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend-builder
 WORKDIR /app/backend
 COPY backend/go.mod backend/go.sum* ./
 RUN go mod download
 COPY backend/ ./
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 ARG OBOL_VERSION=dev
 ARG OBOL_COMMIT=unknown
 ARG OBOL_BUILT_AT=
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
   -ldflags="-s -w -X github.com/avpdev/obol/internal/buildinfo.Version=${OBOL_VERSION} -X github.com/avpdev/obol/internal/buildinfo.Commit=${OBOL_COMMIT} -X github.com/avpdev/obol/internal/buildinfo.BuiltAt=${OBOL_BUILT_AT}" \
   -o /out/obol ./cmd/obol
 

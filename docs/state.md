@@ -35,6 +35,6 @@ Date: 2026-12-22 (Status: Verified — `v1.1.2` released and pushed to `AVP-Dev/
 - None.
 
 **Open deployment checks (for deploying agent on home server):**
-1. Check server architecture (`uname -m`): the GHCR image is currently built for `linux/amd64`; on `arm64` (e.g., `dietpi-lan`), build locally via `docker compose up -d --build` or enable `linux/arm64` multi-arch in `.github/workflows/ci.yml`.
+1. Multi-arch GHCR images (`linux/amd64` and `linux/arm64`) are built automatically by `.github/workflows/ci.yml` — pull `ghcr.io/avp-dev/obol:latest` directly on ARM64 servers (`dietpi-lan`) without local compilation. (Note: `arm64` requires a 64-bit OS `aarch64`.)
 2. If migrating from bare-metal `obol.service` (`dietpi-lan`), stop/disable it first and copy the existing SQLite database into the `obol_data` volume (`/data/obol.sqlite`).
 3. Configure `.env` (WireGuard bind IP, `COMPOSE_PROFILES=https`, `OBOL_TRUST_PRIVATE_PROXY=true`, `TZ`), point `obol.work` to the WireGuard IP, validate Caddyfile, export & trust `root.crt`, configure Telegram in Settings → System UI, and install `crontab` for `scripts/auto-update.sh`.
