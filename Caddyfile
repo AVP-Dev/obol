@@ -1,3 +1,8 @@
+# default_sni нужен для доступа по IP: TLS-клиенты не передают SNI для IP-литералов.
+{
+	default_sni {$OBOL_HOST:obol.work}
+}
+
 # Локальный HTTPS reverse proxy для Obol (WireGuard / приватная сеть).
 # Использует встроенный локальный CA Caddy (tls internal):
 # публичный домен, DNS и открытые порты наружу не нужны.
