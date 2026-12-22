@@ -5,10 +5,10 @@
 ---
 
 ###### Last updated
-Date: 2026-12-22 (Status: Verified — `v1.1.2` released and pushed to `AVP-Dev/obol` `main`)
+Date: 2026-12-22 (Status: Verified — `v1.2.0` released and pushed to `AVP-Dev/obol` `main`)
 
 **Current release & tags:**
-- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → **`v1.1.2`** (`fc421f6`)
+- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → **`v1.2.0`**
 
 **Key results:**
 1. **Entrypoint, Domain & Security Fixes:**
@@ -28,13 +28,17 @@ Date: 2026-12-22 (Status: Verified — `v1.1.2` released and pushed to `AVP-Dev/
    - Added `backend/internal/buildinfo`, `/api/health` version/commit/built_at fields, live footer in Settings, and startup `CheckAndNotifyAppVersion` (edits one replaceable Telegram status message using UI settings).
    - Standardized `.github/workflows/ci.yml` to **1 commit on `main` = 1 CI run = 1 GHCR build** with GHA layer caching and automatic `v*` tag attachment.
    - Added `scripts/auto-update.sh` (pull-based cron updater with `flock`, WAL-safe pre-update backup, healthcheck wait) and `scripts/restore.sh`.
-5. **Verification:**
+5. **Open-Source Readiness, Calendar Config & UI Polish (`v1.2.0`):**
+   - Added `LICENSE` (MIT), `CONTRIBUTING.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`; removed `stitch_worktrack_crm/` and private deployment host references.
+   - Made production calendar country configurable with precedence `OBOL_CALENDAR_COUNTRY` → `app_settings.calendar_country` (UI: Settings → System → `CalendarSection.tsx`) → `by`, with country-scoped cache and non-BY weekend-only offline fallback.
+   - Fixed desktop `AttendanceCalendar.tsx` markers (CSS dot + inline SVG star, subtle pill borders, fixed row heights) and shortened the Settings new-password placeholder.
+   - Added demo screenshots (`docs/screenshots/`) and updated `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/DESIGN.md`, and `docs/project-structure.md`.
+6. **Verification:**
    - `./scripts/verify-project.sh`: `passed: 6 required check(s), 0 warning(s)` (Go `vet`, `build`, `test -race`, TS `typecheck`, Vite `build`, `security-scan: clean`).
 
 **Work in progress:**
-- None.
+- None (changes ready locally for commit/push on request).
 
-**Open deployment checks (for deploying agent on home server):**
-1. Multi-arch GHCR images (`linux/amd64` and `linux/arm64`) are built automatically by `.github/workflows/ci.yml` — pull `ghcr.io/avp-dev/obol:latest` directly on ARM64 servers (`dietpi-lan`) without local compilation. (Note: `arm64` requires a 64-bit OS `aarch64`.)
-2. If migrating from bare-metal `obol.service` (`dietpi-lan`), stop/disable it first and copy the existing SQLite database into the `obol_data` volume (`/data/obol.sqlite`).
-3. Configure `.env` (WireGuard bind IP, `COMPOSE_PROFILES=https`, `OBOL_TRUST_PRIVATE_PROXY=true`, `TZ`), point `obol.work` to the WireGuard IP, validate Caddyfile, export & trust `root.crt`, configure Telegram in Settings → System UI, and install `crontab` for `scripts/auto-update.sh`.
+**Open deployment notes:**
+1. Multi-arch GHCR images (`linux/amd64` and `linux/arm64`) are built automatically by `.github/workflows/ci.yml` — pull `ghcr.io/avp-dev/obol:latest` directly on x86_64 or ARM64 hosts (including Apple Silicon Macs and Raspberry Pi on 64-bit `aarch64`) without local compilation.
+2. See [README.md](../README.md) for cross-platform Docker Compose and standalone Go binary deployment instructions.

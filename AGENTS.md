@@ -9,19 +9,22 @@ This file contains the project's working agreements derived from `agent-starter-
 - **Stack and versions:**
   - Backend & Telegram Bot: Go `1.26.x` (`backend/go.mod`), `modernc.org/sqlite` (single primary SQLite database, no PostgreSQL/Redis), `golang.org/x/crypto/bcrypt`, standard library `net/http`.
   - Frontend PWA: TypeScript + React + Vite + Tailwind CSS (`frontend/package.json`), Material Symbols Outlined + Montserrat / Onest / Roboto Mono fonts, PWA manifest + Service Worker.
-  - Visual Design Specification: `stitch_worktrack_crm/` (`obol_1.md`, `_1`–`_7` desktop, `pwa_1`–`pwa_7` mobile).
+  - Visual Design Tokens: `frontend/src/styles/tokens.css` (Crimson Brick & Sage palette, Light/Dark/Auto).
 - **Structure and module owners:**
   - `backend/cmd/obol/` — HTTP server + Telegram bot entrypoint and SPA static embedding/serving.
   - `backend/internal/db/` — SQLite connection, WAL/foreign-keys pragmas, embedded versioned SQL migrations, backup (`VACUUM INTO`).
   - `backend/internal/auth/` — User credentials (bcrypt), session tokens, auth middleware.
+  - `backend/internal/buildinfo/` — Build version, commit SHA, and build timestamp (`ldflags`).
+  - `backend/internal/model/` — Domain errors, currency/date helpers, production calendar country resolution.
+  - `backend/internal/httpapi/` — REST router, middleware, rate limiter, SPA static serving.
   - `backend/internal/profiles/` — `work_profiles` and `profile_settings` (enabled sections, custom fields, statuses, payment rules).
-  - `backend/internal/catalog/` — `work_types` (per-profile work items, units, rates, active status).
+  - `backend/internal/catalog/` — `work_types` (per-profile work items, units, rates, currency, active status).
   - `backend/internal/orders/` — `clients`, `orders`, `order_status_history`, custom fields per profile.
   - `backend/internal/timesheet/` — `work_entries` (timesheet + work history, immutable rate snapshot at creation).
-  - `backend/internal/accruals/` — `salary_settings` (auto monthly fixed salary + per-month overrides) and `monthly_accruals` (bonuses, travel, adjustments).
+  - `backend/internal/accruals/` — `salary_settings`, overrides, attendance calendar (`isdayoff.ru` cache), payouts, and `monthly_accruals`.
   - `backend/internal/analytics/` — Dashboard & monthly reports (calendar month 1..last day, works + salary + accruals, previous month comparison, profile/work-type breakdown).
-  - `backend/internal/telegram/` — Pure-Go Telegram Bot API poller, linking codes (`telegram_links`), profile selection, work logging, order viewing/status updates, stats, deadline notifications.
-  - `backend/internal/settings/` — `app_settings`, CSV export, SQLite backup download.
+  - `backend/internal/telegram/` — Pure-Go Telegram Bot API poller, linking codes (`telegram_links`), work logging, orders, stats, deadline alerts, polls, reminders, backups.
+  - `backend/internal/settings/` — `app_settings` (incl. `calendar_country`), CSV export, SQLite backup download & sanitization.
   - `frontend/src/` — React PWA (`styles/tokens.css`, `api/`, `components/`, `pages/`, `hooks/`).
 - **Development and verification commands:**
   - Backend tests & static checks: `cd backend && go vet ./... && go test ./...`
@@ -53,7 +56,7 @@ The human approvals in this section form the Confirmation Gate. Technical verifi
 
 - Make the smallest coherent change. For substantial decision points, record invariants, failure conditions, and acceptance criteria in [docs/DESIGN.md](docs/DESIGN.md).
 - Keep files focused and cohesive (300–500 lines guideline for source files). See [docs/project-structure.md](docs/project-structure.md).
-- Apply [docs/architecture.md](docs/architecture.md) and [docs/theme-tokens.md](docs/theme-tokens.md). All UI colors and typography must use the semantic design tokens from `stitch_worktrack_crm/obol_1.md`; verify Light, Dark, and Auto theme modes plus Desktop and Mobile PWA viewports.
+- Apply [docs/architecture.md](docs/architecture.md) and [docs/theme-tokens.md](docs/theme-tokens.md). All UI colors and typography must use the semantic design tokens from `frontend/src/styles/tokens.css`; verify Light, Dark, and Auto theme modes plus Desktop and Mobile PWA viewports.
 - Core domain invariants:
   1. **Profile Isolation:** Every domain entity (`work_types`, `work_entries`, `clients`, `orders`, `monthly_accruals`, `salary_settings`, `profile_settings`) belongs to a single `work_profile_id` scoped to `user_id`. Queries for a profile must never leak data from another profile.
   2. **Tariff Immutability:** `work_entries` snapshots `unit`, `unit_price`, and `total_amount` at creation time. Modifying `work_types.unit_price` or deactivating a `work_type` never alters historical `work_entries`.

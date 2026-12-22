@@ -38,6 +38,7 @@ const (
 	KeyAppUpdateNotifyState   = "app_update_notify_state"
 	KeyDeadlineNotifyDays     = "deadline_notify_days"
 	KeyLastBackupAt           = "last_backup_at"
+	KeyCalendarCountry        = "calendar_country"
 )
 
 type TelegramBackupState struct {
@@ -63,6 +64,8 @@ type TelegramLinkInfo struct {
 type AppSettingsView struct {
 	Currency               string              `json:"currency"`
 	DefaultTheme           string              `json:"default_theme"`
+	CalendarCountry        string              `json:"calendar_country"`
+	CalendarCountrySource  string              `json:"calendar_country_source"`
 	TelegramBotConfigured  bool                `json:"telegram_bot_configured"`
 	TelegramBotTokenMasked string              `json:"telegram_bot_token_masked"`
 	TelegramBotUsername    string              `json:"telegram_bot_username"`
@@ -82,6 +85,7 @@ type AppSettingsView struct {
 type UpdateSettingsInput struct {
 	Currency               *string `json:"currency,omitempty"`
 	DefaultTheme           *string `json:"default_theme,omitempty"`
+	CalendarCountry        *string `json:"calendar_country,omitempty"`
 	TelegramBotToken       *string `json:"telegram_bot_token,omitempty"`
 	TelegramBotUsername    *string `json:"telegram_bot_username,omitempty"`
 	TelegramNotifyChatID   *string `json:"telegram_notify_chat_id,omitempty"`
@@ -129,6 +133,8 @@ func (s *Service) SetAppSetting(ctx context.Context, key, val string) error {
 func (s *Service) GetView(ctx context.Context, userID int64) (*AppSettingsView, error) {
 	currency, _ := s.GetAppSetting(ctx, KeyCurrency, "BYN")
 	theme, _ := s.GetAppSetting(ctx, KeyDefaultTheme, "light")
+	dbCalCountry, _ := s.GetAppSetting(ctx, KeyCalendarCountry, "")
+	calCountry, calCountrySource := model.ResolveCalendarCountry(os.Getenv("OBOL_CALENDAR_COUNTRY"), dbCalCountry)
 	botToken, _ := s.GetAppSetting(ctx, KeyTelegramBotToken, os.Getenv("TELEGRAM_BOT_TOKEN"))
 	botUser, _ := s.GetAppSetting(ctx, KeyTelegramBotUsername, "")
 	notifyChatID, _ := s.GetAppSetting(ctx, KeyTelegramNotifyChatID, "")
@@ -152,6 +158,8 @@ func (s *Service) GetView(ctx context.Context, userID int64) (*AppSettingsView, 
 	return &AppSettingsView{
 		Currency:               currency,
 		DefaultTheme:           theme,
+		CalendarCountry:        calCountry,
+		CalendarCountrySource:  calCountrySource,
 		TelegramBotConfigured:  strings.TrimSpace(botToken) != "",
 		TelegramBotTokenMasked: model.MaskToken(botToken),
 		TelegramBotUsername:    botUser,
@@ -186,6 +194,19 @@ func (s *Service) Update(ctx context.Context, userID int64, input UpdateSettings
 		}
 		if err := s.SetAppSetting(ctx, KeyDefaultTheme, t); err != nil {
 			return nil, err
+		}
+	}
+	if input.CalendarCountry != nil {
+		cc, err := model.NormalizeCalendarCountry(*input.CalendarCountry)
+		if err != nil {
+			return nil, err
+		}
+		prev, _ := s.GetAppSetting(ctx, KeyCalendarCountry, "")
+		if err := s.SetAppSetting(ctx, KeyCalendarCountry, cc); err != nil {
+			return nil, err
+		}
+		if strings.ToLower(strings.TrimSpace(prev)) != cc {
+			_, _ = s.conn.ExecContext(ctx, `DELETE FROM production_calendar_cache`)
 		}
 	}
 	if input.TelegramBotToken != nil {

@@ -3,6 +3,7 @@ import { api, BackupItem, Profile, ProfileSettings, ProfileSalaryState } from '.
 import { Modal } from '../components/Modal';
 import { ThemeTabs } from '../components/ThemeTabs';
 import { BackupsSection } from '../components/settings/BackupsSection';
+import { CalendarSection } from '../components/settings/CalendarSection';
 import { ProfileEditModal } from '../components/settings/ProfileEditModal';
 import { ProfilesSection } from '../components/settings/ProfilesSection';
 import { emptyProfileSettings, formatWorkdaysLabel } from '../components/settings/settingsHelpers';
@@ -581,7 +582,7 @@ export const SettingsPage: React.FC = () => {
                     id="set-pass"
                     name="new_password"
                     type="password"
-                    placeholder="Оставьте пустым, если не меняете"
+                    placeholder="Оставьте пустым"
                     autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -599,6 +600,13 @@ export const SettingsPage: React.FC = () => {
               </div>
             </form>
           </section>
+
+          <CalendarSection
+            settingsView={settingsView}
+            refreshShell={refreshShell}
+            notify={notify}
+            notifyErr={notifyErr}
+          />
           </div>
 
           {/* Right Column: Reminders + SQLite Backups & Export */}
@@ -698,7 +706,7 @@ export const SettingsPage: React.FC = () => {
         </div>
         <footer className="pt-sm text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <span className="font-mono text-mono-sm">
-            Obol {buildInfo?.version || 'v1.1.2'}
+            Obol {buildInfo?.version || 'v1.2.0'}
             {buildInfo?.commit ? ` (${buildInfo.commit})` : ''}
           </span>
           {buildInfo?.built_at && (

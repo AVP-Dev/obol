@@ -168,11 +168,16 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
     );
   }
 
+  const calCode = (data.calendar_country || 'by').toLowerCase();
   const sourceLabel =
     data.calendar_source === 'isdayoff'
-      ? 'Производственный календарь РБ (isdayoff.ru)'
+      ? calCode === 'by'
+        ? 'Производственный календарь РБ (isdayoff.ru)'
+        : `Производственный календарь (${calCode.toUpperCase()} · isdayoff.ru)`
       : data.calendar_source === 'fallback'
-        ? 'Праздники РБ (офлайн-расчёт)'
+        ? calCode === 'by'
+          ? 'Праздники РБ (офлайн-расчёт)'
+          : `Выходные Сб–Вс (${calCode.toUpperCase()}, офлайн-расчёт)`
         : data.calendar_source === 'off'
           ? 'По вашему графику недели'
           : '';
@@ -243,7 +248,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
         Нажмите на любой день, чтобы посмотреть выполненные работы, добавить заметку или отметить отклонение по графику.
       </span>
 
-      <div className="grid grid-cols-7 gap-xs" role="grid" aria-label="Дни месяца">
+      <div className="grid grid-cols-7 auto-rows-fr gap-xs" role="grid" aria-label="Дни месяца">
         {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d, idx) => (
           <div
             key={d}
@@ -283,7 +288,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
               type="button"
               onClick={() => openDayModal(day)}
               title={`${day.date}${isToday ? ' (Сегодня)' : ''}${dayWorks.length > 0 ? ` · работ: ${dayWorks.length}` : ''}${eventsTooltip ? ` · ${eventsTooltip}` : ''}`}
-              className={`min-h-12 min-w-0 overflow-hidden rounded border p-xs flex flex-col items-center md:items-stretch justify-center md:justify-between gap-1 md:gap-xs text-center md:text-left transition-colors hover:border-light-primary/60 dark:hover:border-dark-primary/60 ${
+              className={`min-h-12 md:min-h-[58px] min-w-0 overflow-hidden rounded border p-xs md:p-1.5 flex flex-col items-center md:items-stretch justify-center md:justify-between gap-1 text-center md:text-left transition-colors hover:border-light-primary/60 dark:hover:border-dark-primary/60 ${
                 isBeforeStart ? 'opacity-45 ' : ''
               }${
                 isToday ? 'ring-2 ring-light-primary dark:ring-dark-primary ring-offset-1 ' : ''
@@ -296,9 +301,9 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                     : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low')
               }`}
             >
-              <div className="flex w-full items-center justify-center md:justify-between gap-xs min-w-0">
+              <div className="flex w-full h-6 items-center justify-center md:justify-between gap-xs min-w-0">
                 <span
-                  className={`font-mono text-mono-sm tabular-nums inline-flex items-center justify-center shrink-0 w-6 h-6 ${
+                  className={`font-mono text-mono-sm leading-none tabular-nums inline-flex items-center justify-center shrink-0 w-6 h-6 ${
                     isToday
                       ? 'rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-semibold'
                       : isWeekdayHoliday
@@ -310,21 +315,25 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                 >
                   {dayNum}
                 </span>
-                <div className="hidden md:flex items-center gap-0.5 shrink-0">
+                <div className="hidden md:flex items-center gap-1 shrink-0">
                   {dayWorks.length > 0 && (
                     <span
-                      className="inline-flex items-center gap-0.5 px-1 rounded-sm bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-mono text-[10px] leading-tight"
+                      className="inline-flex items-center justify-center gap-1 h-[18px] min-w-[18px] px-1 rounded-sm border border-light-secondary/35 dark:border-dark-secondary/35 bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-mono text-[10px] leading-none tabular-nums"
                       title={`Выполнено работ: ${dayWorks.length}`}
                     >
-                      ●{dayWorks.length > 1 ? dayWorks.length : ''}
+                      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+                      {dayWorks.length > 1 && <span>{dayWorks.length}</span>}
                     </span>
                   )}
                   {eventCount > 0 && (
                     <span
-                      className="inline-flex items-center gap-0.5 px-1 rounded-sm bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container font-mono text-[10px] leading-tight"
+                      className="inline-flex items-center justify-center gap-1 h-[18px] min-w-[18px] px-1 rounded-sm border border-light-tertiary/30 dark:border-dark-tertiary/30 bg-light-tertiary-container text-light-on-tertiary-container dark:bg-dark-tertiary-container dark:text-dark-on-tertiary-container font-mono text-[10px] leading-none tabular-nums"
                       title={eventsTooltip || 'Есть события'}
                     >
-                      ★{eventCount > 1 ? eventCount : ''}
+                      <svg className="w-2.5 h-2.5 shrink-0 fill-current" viewBox="0 0 12 12" aria-hidden="true">
+                        <path d="M6 1l1.45 3.1L10.8 4.5 8.3 6.8l.65 3.4L6 8.55 3.05 10.2l.65-3.4-2.5-2.3 3.35-.4L6 1z" />
+                      </svg>
+                      {eventCount > 1 && <span>{eventCount}</span>}
                     </span>
                   )}
                 </div>
@@ -340,16 +349,18 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
               </div>
 
               {status ? (
-                <span className="hidden md:block max-w-full font-label text-label-sm truncate">{ATTENDANCE_STATUS_LABELS[status] || status}</span>
+                <span className="hidden md:block h-[14px] leading-[14px] max-w-full font-label text-label-sm truncate">{ATTENDANCE_STATUS_LABELS[status] || status}</span>
               ) : isBeforeStart ? (
-                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">До старта</span>
+                <span className="hidden md:block h-[14px] leading-[14px] max-w-full font-label text-label-sm truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">До старта</span>
               ) : isWeekdayHoliday ? (
-                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-error dark:text-dark-error">Праздник</span>
+                <span className="hidden md:block h-[14px] leading-[14px] max-w-full font-label text-label-sm truncate text-light-error dark:text-dark-error">Праздник</span>
               ) : day.calendar_kind === 2 ? (
-                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-tertiary dark:text-dark-tertiary">Сокращ.</span>
+                <span className="hidden md:block h-[14px] leading-[14px] max-w-full font-label text-label-sm truncate text-light-tertiary dark:text-dark-tertiary">Сокращ.</span>
               ) : isWeekend && !day.scheduled ? (
-                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-error/80 dark:text-dark-error/80">Вых.</span>
-              ) : null}
+                <span className="hidden md:block h-[14px] leading-[14px] max-w-full font-label text-label-sm truncate text-light-error/80 dark:text-dark-error/80">Вых.</span>
+              ) : (
+                <span className="hidden md:block h-[14px]" aria-hidden="true" />
+              )}
             </button>
           );
         })}

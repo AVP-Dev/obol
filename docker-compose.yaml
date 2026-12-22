@@ -18,6 +18,7 @@ services:
       OBOL_STATIC_DIR: "/srv/obol/dist"
       OBOL_TRUST_PRIVATE_PROXY: "${OBOL_TRUST_PRIVATE_PROXY:-false}"
       TZ: "${TZ:-Europe/Moscow}"
+      OBOL_CALENDAR_COUNTRY: "${OBOL_CALENDAR_COUNTRY:-}"
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
     volumes:
       - obol_data:/data

@@ -274,6 +274,7 @@ export interface AttendanceCalendar {
   effective_cents: number;
   effective_amount: number;
   calendar_source: string;
+  calendar_country?: string;
 }
 
 export interface CurrencySubtotal {
@@ -371,6 +372,8 @@ export interface TelegramBackupState {
 export interface AppSettingsView {
   currency: string;
   default_theme: 'light' | 'dark' | 'auto';
+  calendar_country: string;
+  calendar_country_source: 'env' | 'settings' | 'default';
   telegram_bot_configured: boolean;
   telegram_bot_token_masked: string;
   telegram_bot_username: string;

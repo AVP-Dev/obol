@@ -1,0 +1,37 @@
+name: Feature request
+description: Propose a new feature or improvement for Obol
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Keep proposals focused on one capability so they can be scoped and reviewed cleanly.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What workflow are you trying to cover, and what is missing today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the expected behavior across web PWA and/or Telegram bot.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or other options you considered.
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Timezone, currency, deployment setup, or screenshots. Redact secrets and personal data.

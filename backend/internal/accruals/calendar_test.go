@@ -139,7 +139,7 @@ func TestSalaryNotCountedExcludedFromTotal(t *testing.T) {
 }
 
 func TestProductionCalendarFallbackHolidays(t *testing.T) {
-	jan := productionCalendarFallback(2026, time.January)
+	jan := productionCalendarFallback(2026, time.January, "by")
 	if jan["2026-01-01"] != 1 || jan["2026-01-07"] != 1 {
 		t.Fatalf("Jan holidays wrong: 01=%d 07=%d", jan["2026-01-01"], jan["2026-01-07"])
 	}
@@ -148,6 +148,14 @@ func TestProductionCalendarFallbackHolidays(t *testing.T) {
 	}
 	if jan["2026-01-03"] != 1 { // Saturday
 		t.Fatalf("2026-01-03 (Sat) should be off, got %d", jan["2026-01-03"])
+	}
+	// Non-BY offline fallback marks weekends off, without applying BY-specific holidays.
+	janDE := productionCalendarFallback(2026, time.January, "de")
+	if janDE["2026-01-02"] != 0 || janDE["2026-01-07"] != 0 {
+		t.Fatalf("non-BY fallback should not apply BY holidays: 02=%d 07=%d", janDE["2026-01-02"], janDE["2026-01-07"])
+	}
+	if janDE["2026-01-03"] != 1 || janDE["2026-01-04"] != 1 {
+		t.Fatalf("non-BY fallback should keep weekends off: 03=%d 04=%d", janDE["2026-01-03"], janDE["2026-01-04"])
 	}
 	// Radunitsa 2026 = Apr 21 (Orthodox Easter Apr 12 + 9 days).
 	if !byHolidays(2026)["2026-04-21"] {
@@ -200,7 +208,9 @@ func TestCurrentMonthSalaryAccruesOnlyUpToToday(t *testing.T) {
 
 func TestIsDayOffParsesContiguousAndCommaResponses(t *testing.T) {
 	svc, _, _, ctx := newCalendarTestService(t)
+	var seenCC []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenCC = append(seenCC, r.URL.Query().Get("cc"))
 		if r.URL.Query().Get("month") == "01" {
 			_, _ = w.Write([]byte(strings.Repeat("0", 31)))
 			return
@@ -209,8 +219,6 @@ func TestIsDayOffParsesContiguousAndCommaResponses(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	origTransport := svc.httpClient
-	_ = origTransport
 	// Test parser via direct roundtrip rewrite cleanly.
 	svc.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		req2 := req.Clone(req.Context())
@@ -219,13 +227,79 @@ func TestIsDayOffParsesContiguousAndCommaResponses(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(req2)
 	})}
 
-	jan, err := svc.fetchIsDayOff(ctx, 2026, 1)
+	jan, err := svc.fetchIsDayOff(ctx, 2026, 1, "by")
 	if err != nil || len(jan) != 31 || jan["2026-01-01"] != 0 {
 		t.Fatalf("contiguous fetch failed: len=%d err=%v", len(jan), err)
 	}
-	feb, err := svc.fetchIsDayOff(ctx, 2026, 2)
+	feb, err := svc.fetchIsDayOff(ctx, 2026, 2, "ru")
 	if err != nil || len(feb) != 28 || feb["2026-02-01"] != 1 {
 		t.Fatalf("comma fetch failed: len=%d err=%v", len(feb), err)
+	}
+	if len(seenCC) != 2 || seenCC[0] != "by" || seenCC[1] != "ru" {
+		t.Fatalf("expected cc query params [by ru], got %v", seenCC)
+	}
+}
+
+func TestCalendarCountryPrecedenceAndCacheIsolation(t *testing.T) {
+	svc, psvc, userID, ctx := newCalendarTestService(t)
+	var seenCC []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cc := r.URL.Query().Get("cc")
+		seenCC = append(seenCC, cc)
+		// Mark all days working for "by" and day 1 off for "ru" to prove cache isolation.
+		if cc == "ru" {
+			_, _ = w.Write([]byte("1" + strings.Repeat("0", 30)))
+			return
+		}
+		_, _ = w.Write([]byte(strings.Repeat("0", 31)))
+	}))
+	defer srv.Close()
+	svc.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		req2 := req.Clone(req.Context())
+		req2.URL.Scheme = "http"
+		req2.URL.Host = strings.TrimPrefix(srv.URL, "http://")
+		return http.DefaultTransport.RoundTrip(req2)
+	})}
+
+	prof := makeSalaryProfile(t, ctx, psvc, svc, userID, func(pr *profiles.PaymentRules) {
+		pr.UseAttendanceCalendar = true
+		pr.UseProductionCalendar = true
+	}, 2000)
+
+	// Default -> "by"
+	t.Setenv("OBOL_CALENDAR_COUNTRY", "")
+	calBY, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar default by: %v", err)
+	}
+	if calBY.CalendarCountry != "by" || calBY.CalendarSource != "isdayoff" || calBY.Days[0].CalendarKind != 0 {
+		t.Fatalf("unexpected by calendar: country=%q source=%q day1=%d", calBY.CalendarCountry, calBY.CalendarSource, calBY.Days[0].CalendarKind)
+	}
+
+	// app_settings -> "ru" overrides default without reusing "by" cache.
+	if _, err := svc.db.Exec(`INSERT INTO app_settings (key, value) VALUES ('calendar_country', 'ru')`); err != nil {
+		t.Fatalf("insert calendar_country: %v", err)
+	}
+	calRU, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar settings ru: %v", err)
+	}
+	if calRU.CalendarCountry != "ru" || calRU.CalendarSource != "isdayoff" || calRU.Days[0].CalendarKind != 1 {
+		t.Fatalf("unexpected ru calendar: country=%q source=%q day1=%d", calRU.CalendarCountry, calRU.CalendarSource, calRU.Days[0].CalendarKind)
+	}
+
+	// ENV -> "off" wins over app_settings ("ru") and skips network.
+	prevCalls := len(seenCC)
+	t.Setenv("OBOL_CALENDAR_COUNTRY", "off")
+	calOff, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar env off: %v", err)
+	}
+	if calOff.CalendarCountry != "off" || calOff.CalendarSource != "off" {
+		t.Fatalf("expected off calendar, got country=%q source=%q", calOff.CalendarCountry, calOff.CalendarSource)
+	}
+	if len(seenCC) != prevCalls {
+		t.Fatalf("expected no upstream fetch when country=off, got %d extra calls", len(seenCC)-prevCalls)
 	}
 }
 

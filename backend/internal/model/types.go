@@ -137,3 +137,32 @@ func MaskToken(token string) string {
 	}
 	return fmt.Sprintf("***...%s", token[len(token)-4:])
 }
+
+// DefaultCalendarCountry is used when neither OBOL_CALENDAR_COUNTRY nor app_settings configures one.
+const DefaultCalendarCountry = "by"
+
+// NormalizeCalendarCountry validates and normalizes a production calendar country code.
+// Allowed values: "" (unset), "off" (disabled), or a 2-letter lowercase ISO code (e.g. "by", "ru", "kz").
+func NormalizeCalendarCountry(raw string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" || v == "off" {
+		return v, nil
+	}
+	if len(v) != 2 || v[0] < 'a' || v[0] > 'z' || v[1] < 'a' || v[1] > 'z' {
+		return "", NewValidationError("код страны календаря должен состоять из 2 латинских букв (например by, ru, kz, ua) или быть off")
+	}
+	return v, nil
+}
+
+// ResolveCalendarCountry resolves the effective production calendar country with precedence:
+// environment variable (OBOL_CALENDAR_COUNTRY) -> UI app_settings -> default ("by").
+func ResolveCalendarCountry(envVal, dbVal string) (country, source string) {
+	if v, err := NormalizeCalendarCountry(envVal); err == nil && v != "" {
+		return v, "env"
+	}
+	if v, err := NormalizeCalendarCountry(dbVal); err == nil && v != "" {
+		return v, "settings"
+	}
+	return DefaultCalendarCountry, "default"
+}
+

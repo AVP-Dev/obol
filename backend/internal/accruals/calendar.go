@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +66,7 @@ type MonthCalendar struct {
 	EffectiveCents  int64         `json:"effective_cents"`
 	EffectiveAmount float64       `json:"effective_amount"`
 	CalendarSource  string        `json:"calendar_source"`
+	CalendarCountry string        `json:"calendar_country,omitempty"`
 }
 
 type DayStatusInput struct {
@@ -221,12 +223,15 @@ func byHolidays(year int) map[string]bool {
 	return out
 }
 
-// productionCalendarFallback returns day->kind without network. Weekends are
-// off, BY holidays are off; working-Saturday transfers are unknown offline
-// (they come from isdayoff.ru or a manual day status).
-func productionCalendarFallback(year int, month time.Month) map[string]int {
+// productionCalendarFallback returns day->kind without network.
+// For Belarus ("by"), weekends and fixed BY holidays (+ Radunitsa) are off;
+// for other countries only weekends (Sat/Sun) are marked off offline.
+func productionCalendarFallback(year int, month time.Month, country string) map[string]int {
 	dim := daysInMonth(year, month)
-	holidays := byHolidays(year)
+	var holidays map[string]bool
+	if country == model.DefaultCalendarCountry {
+		holidays = byHolidays(year)
+	}
 	out := make(map[string]int, dim)
 	for d := 1; d <= dim; d++ {
 		t := time.Date(year, month, d, 0, 0, 0, 0, time.UTC)
@@ -240,14 +245,30 @@ func productionCalendarFallback(year int, month time.Month) map[string]int {
 	return out
 }
 
+// resolveCalendarCountry reads OBOL_CALENDAR_COUNTRY (highest priority),
+// then app_settings.calendar_country, falling back to "by".
+func (s *Service) resolveCalendarCountry(ctx context.Context) string {
+	var dbVal string
+	_ = s.db.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key = 'calendar_country'`).Scan(&dbVal)
+	cc, _ := model.ResolveCalendarCountry(os.Getenv("OBOL_CALENDAR_COUNTRY"), dbVal)
+	return cc
+}
+
+// InvalidateCalendarCache clears in-memory fetch cooldowns after settings change.
+func (s *Service) InvalidateCalendarCache() {
+	s.calMu.Lock()
+	defer s.calMu.Unlock()
+	s.calFailAt = map[string]time.Time{}
+}
+
 // --- isdayoff.ru fetch + SQLite cache ---
 
-func (s *Service) fetchIsDayOff(ctx context.Context, year, month int) (map[string]int, error) {
+func (s *Service) fetchIsDayOff(ctx context.Context, year, month int, country string) (map[string]int, error) {
 	client := s.calendarHTTPClient()
 	if client == nil {
 		client = http.DefaultClient
 	}
-	u := fmt.Sprintf("https://isdayoff.ru/api/getdata?year=%04d&month=%02d&cc=by&delimeter=%%2C", year, month)
+	u := fmt.Sprintf("https://isdayoff.ru/api/getdata?year=%04d&month=%02d&cc=%s&delimeter=%%2C", year, month, country)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -295,10 +316,20 @@ func (s *Service) calendarHTTPClient() *http.Client {
 	return &http.Client{Timeout: 2 * time.Second}
 }
 
-func (s *Service) cachedCalendarKinds(ctx context.Context, ym string) (map[string]int, bool) {
+func calendarCacheSource(country string) string {
+	return "isdayoff:" + country
+}
+
+func (s *Service) cachedCalendarKinds(ctx context.Context, ym, country string) (map[string]int, bool) {
+	src := calendarCacheSource(country)
+	legacySrc := src
+	if country == model.DefaultCalendarCountry {
+		legacySrc = "isdayoff"
+	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT day_date, kind FROM production_calendar_cache WHERE year_month = ?
-	`, ym)
+		SELECT day_date, kind FROM production_calendar_cache
+		WHERE year_month = ? AND (source = ? OR source = ?)
+	`, ym, src, legacySrc)
 	if err != nil {
 		return nil, false
 	}
@@ -321,34 +352,39 @@ func (s *Service) cachedCalendarKinds(ctx context.Context, ym string) (map[strin
 // productionKinds returns day kinds for a month. With fetch=true (calendar
 // view) it tries isdayoff.ru once and caches; salary calculation (fetch=false)
 // only uses cache or the offline fallback, never network.
-func (s *Service) productionKinds(ctx context.Context, ym string, fetch bool) (map[string]int, string) {
+func (s *Service) productionKinds(ctx context.Context, ym, country string, fetch bool) (map[string]int, string) {
+	if country == "off" {
+		return map[string]int{}, "off"
+	}
 	t, err := time.Parse("2006-01", ym)
 	if err != nil {
 		return map[string]int{}, "none"
 	}
-	if kinds, full := s.cachedCalendarKinds(ctx, ym); full {
+	if kinds, full := s.cachedCalendarKinds(ctx, ym, country); full {
 		return kinds, "isdayoff"
 	}
-	if fetch && !s.calendarFetchCoolingDown(ym) {
+	failKey := country + ":" + ym
+	if fetch && !s.calendarFetchCoolingDown(failKey) {
 		fetchCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		kinds, ferr := s.fetchIsDayOff(fetchCtx, t.Year(), int(t.Month()))
+		kinds, ferr := s.fetchIsDayOff(fetchCtx, t.Year(), int(t.Month()), country)
 		cancel()
 		if ferr == nil {
+			src := calendarCacheSource(country)
 			for date, kind := range kinds {
 				_, _ = s.db.ExecContext(ctx, `
 					INSERT INTO production_calendar_cache (year_month, day_date, kind, source)
-					VALUES (?, ?, ?, 'isdayoff')
-					ON CONFLICT(year_month, day_date) DO UPDATE SET kind = excluded.kind, source = 'isdayoff', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-				`, ym, date, kind)
+					VALUES (?, ?, ?, ?)
+					ON CONFLICT(year_month, day_date) DO UPDATE SET kind = excluded.kind, source = excluded.source, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+				`, ym, date, kind, src)
 			}
 			return kinds, "isdayoff"
 		}
-		s.markCalendarFetchFailed(ym)
+		s.markCalendarFetchFailed(failKey)
 	}
-	if kinds, full := s.cachedCalendarKinds(ctx, ym); full {
+	if kinds, full := s.cachedCalendarKinds(ctx, ym, country); full {
 		return kinds, "isdayoff"
 	}
-	return productionCalendarFallback(t.Year(), t.Month()), "fallback"
+	return productionCalendarFallback(t.Year(), t.Month(), country), "fallback"
 }
 
 func (s *Service) calendarFetchCoolingDown(ym string) bool {
@@ -393,13 +429,14 @@ func (s *Service) computeMonthAsOf(ctx context.Context, cfg attendanceConfig, pr
 	if err != nil {
 		return nil, err
 	}
+	country := s.resolveCalendarCountry(ctx)
 	kinds := map[string]int{}
 	source := "off"
-	if cfg.UseProductionCalendar {
-		kinds, source = s.productionKinds(ctx, ym, fetch)
+	if cfg.UseProductionCalendar && country != "off" {
+		kinds, source = s.productionKinds(ctx, ym, country, fetch)
 	}
 
-	mc := &MonthCalendar{YearMonth: ym, ProfileID: profileID, CalendarSource: source}
+	mc := &MonthCalendar{YearMonth: ym, ProfileID: profileID, CalendarSource: source, CalendarCountry: country}
 	var norm, paid float64
 	startDate := cfg.StartDate
 	for d := 1; d <= dim; d++ {

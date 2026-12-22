@@ -1,0 +1,85 @@
+name: Bug report
+description: Report a reproducible bug in Obol
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Details below help reproduce and fix the issue faster.
+        For security vulnerabilities, do **not** open a public issue — follow `SECURITY.md` instead.
+
+  - type: input
+    id: version
+    attributes:
+      label: Obol version / commit
+      description: Visible in Settings → System footer or `/api/health` (e.g. `v1.2.0` or commit SHA).
+      placeholder: "v1.2.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: Deployment method
+      options:
+        - Docker Compose (GHCR image)
+        - Docker Compose (local build)
+        - Go binary (built from source)
+        - Local dev server
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system / architecture
+      options:
+        - Linux amd64
+        - Linux arm64
+        - macOS Apple Silicon (arm64)
+        - macOS Intel (amd64)
+        - Windows (Docker Desktop / WSL2)
+        - Windows native (amd64)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: Browser / PWA / Telegram
+      description: Where did the bug happen? (e.g. Chrome desktop, Safari iOS PWA, Telegram bot)
+      placeholder: "Safari iOS PWA"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start Obol with `docker compose up -d`
+        2. Open ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots
+      description: Relevant logs or screenshots (please redact bot tokens, passwords, and personal data).
+    render: text

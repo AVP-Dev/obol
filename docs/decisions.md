@@ -36,13 +36,13 @@
 
 **Status:** Accepted.
 
-**Context:** Obol is a personal multi-profile work accounting, order management, and earnings analytics PWA with Telegram bot integration. Requirements prohibit external databases (PostgreSQL, Redis) and mandate SQLite as the sole primary database, Go for backend/business logic/Telegram, and TypeScript + React for the PWA frontend matching `stitch_worktrack_crm/`.
+**Context:** Obol is a personal multi-profile work accounting, order management, and earnings analytics PWA with Telegram bot integration. Requirements prohibit external databases (PostgreSQL, Redis) and mandate SQLite as the sole primary database, Go for backend/business logic/Telegram, and TypeScript + React for the PWA frontend using the Crimson Brick & Sage design tokens.
 
 **Decision:**
 1. Use Go 1.26 (`net/http` standard library router) with pure-Go SQLite (`modernc.org/sqlite`) and `golang.org/x/crypto/bcrypt`.
 2. Store all monetary amounts in integer minor units (`*_cents`, e.g., kopecks) to avoid floating-point rounding drift.
 3. Implement a lightweight pure-Go Telegram Bot API HTTP client (`getUpdates` long polling, `sendMessage`, inline keyboards, callback queries) and deadline notifier running in-process alongside the HTTP server.
-4. Build the PWA frontend in TypeScript + React + Vite + Tailwind CSS using semantic CSS variables from `stitch_worktrack_crm/obol_1.md` (`Light`, `Dark`, `Auto` themes) with responsive Desktop Sidebar + Mobile Bottom Tab Bar.
+4. Build the PWA frontend in TypeScript + React + Vite + Tailwind CSS using semantic CSS variables from `frontend/src/styles/tokens.css` (`Light`, `Dark`, `Auto` themes) with responsive Desktop Sidebar + Mobile Bottom Tab Bar.
 
 **Invariants:**
 - Every domain record is strictly scoped to `work_profile_id` and `user_id`; profile queries never cross profile boundaries.
@@ -220,7 +220,7 @@
 4. Telegram poll: when enabled per profile, the runner checks every minute; weekly on the configured weekday/time or monthly on the last day it sends one deduplicated card (topic or DM) whose buttons write day statuses via the HTTP API (`attok:` clears the period, `att:<status>:` applies a range, `att:extra:` marks the first off day). `/attendance` sends the card manually.
 5. Currency codes stay ISO in storage/API; only display uses the sign (BYN -> the Belarusian ruble sign glyph, USD -> `$`, EUR -> `€`, RUB -> `₽`). The BYN sign (letter Be with a stroke) has no Unicode codepoint, so the PWA bundles a one-glyph webfont (`ObolBrSign`, U+E000) traced from the official sign image via potrace; Telegram text uses `Б` + combining long stroke overlay (U+0411 U+0336).
 **Invariants:** Profile isolation (all queries scoped by `user_id`/`profile_id`); closed months reject day-status changes; calculation works offline from cache/fallback; poll sends at most once per period.
-**Consequences:** (+) salary reflects real attendance and BY holidays; (-) fallback cannot know transfer Saturdays (isdayoff/manual override covers them); poll time uses server TZ (Europe/Minsk in production).
+**Consequences:** (+) salary reflects real attendance and BY holidays; (-) fallback cannot know transfer Saturdays (isdayoff/manual override covers them); poll time uses server TZ (configured via `TZ` env var).
 
 ---
 

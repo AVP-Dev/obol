@@ -45,6 +45,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, us
 		writeError(w, err)
 		return
 	}
+	if input.CalendarCountry != nil && s.accruals != nil {
+		s.accruals.InvalidateCalendarCache()
+	}
 	if input.TelegramBotToken != nil && s.tgReloader != nil {
 		s.tgReloader.StartOrReload(s.appCtx, *input.TelegramBotToken)
 	}
