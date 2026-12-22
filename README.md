@@ -60,65 +60,108 @@ obol/
 │       ├── accruals/        # Оклад, переопределения по месяцам и доп. начисления
 │       ├── analytics/       # Дашборд, итоги за месяц, сравнение периодов
 │       ├── auth/            # Bcrypt-авторизация и SHA-256 сессии
+│       ├── buildinfo/       # Версия, короткий коммит и дата сборки (ldflags)
 │       ├── catalog/         # Услуги и тарифы по профилям
 │       ├── db/              # SQLite-подключение, миграции 001..005, VACUUM INTO
 │       ├── httpapi/         # REST API, middleware, rate-limiter, SPA-раздача
 │       ├── orders/          # Заказы, клиенты, кастомные поля и история статусов
 │       ├── profiles/        # Рабочие профили и календарь посещаемости
 │       ├── settings/        # Настройки, CSV-экспорт, ротируемые SQLite-бэкапы
-│       ├── telegram/        # Bot API клиент, поллер, напоминания, бэкапы
+│       ├── telegram/        # Bot API клиент, поллер, напоминания, бэкапы, версия
 │       └── timesheet/       # Записи выполненных работ (с неизменяемым снимком тарифа)
-├── frontend/                # React + Vite + Tailwind PWA
+├── frontend/                # React + Vite + Tailwind PWA (локальные PNG-иконки и Material Symbols)
 ├── docs/                    # Архитектура, ADR-решения, жизненный цикл и дизайн-система
-├── scripts/                 # Проверки (verify-project.sh, security-scan.sh)
+├── scripts/                 # verify-project.sh, security-scan.sh, auto-update.sh, restore.sh
+├── .env.example
+├── Caddyfile                # Опциональный локальный HTTPS для obol.work (tls internal)
 ├── Dockerfile
 └── docker-compose.yaml
 ```
 
 ---
 
-## 🚀 Быстрый старт
+## 🚀 Быстрый старт и развёртывание на сервере
 
-### Вариант 1: Docker Compose (рекомендуется для сервера)
+### Вариант 1: Docker Compose + локальный HTTPS (`https://obol.work` за WireGuard)
 
-```bash
-docker compose up -d --build
-```
+Ниже — полный сценарий развёртывания для приватного домашнего сервера (без публичного доступа и без проброса портов).
 
-Приложение будет доступно на `http://localhost:8080`, база SQLite сохраняется в том `obol_data`.
-
-### Локальный HTTPS через Caddy (`https://obol.work`, для PWA в приватной сети/WireGuard)
-
-Для работы Service Worker, офлайн-очереди и установки PWA на телефоне браузеру нужен HTTPS. В `docker-compose.yaml` добавлен опциональный профиль `https` с [Caddyfile](Caddyfile) (`tls internal` — без публичного домена и открытых портов наружу):
-
-1. Скопируйте `.env.example` в `.env` и укажите свой WireGuard-IP в `OBOL_CADDY_BIND_HOST` (например, `10.0.0.2`), а также нужную `TZ`.
-2. Запустите стек с Caddy:
+1. **Подготовьте `.env`:**
 
    ```bash
-   docker compose --profile https up -d --build
+   cp .env.example .env
    ```
 
-3. Направьте `obol.work` на WireGuard-IP сервера (через локальный DNS/AdGuard/Pi-hole или `hosts`).
-4. Один раз экспортируйте корневой сертификат Caddy и добавьте его в доверенные на устройствах:
+   Основные параметры в `.env`:
+
+   ```env
+   OBOL_IMAGE=ghcr.io/avp-dev/obol:latest
+   COMPOSE_PROFILES=https
+   OBOL_BIND_HOST=127.0.0.1
+   OBOL_PORT=8080
+   OBOL_HOST=obol.work
+   OBOL_CADDY_BIND_HOST=<WireGuard-IP>   # например, 10.0.0.2
+   OBOL_TRUST_PRIVATE_PROXY=true         # чтобы rate-limiter видел X-Real-IP от Caddy
+   TZ=Europe/Berlin                      # или ваш часовой пояс
+   ```
+
+   > **Важно перед первым запуском:**
+   > - Проверьте архитектуру сервера (`uname -m`): образ в GHCR сейчас собирается для `linux/amd64`. На `arm64`-серверах (например, Raspberry Pi / `dietpi-lan`) используйте локальную сборку `docker compose up -d --build` (без `OBOL_IMAGE` или с добавлением `linux/arm64` в CI).
+   > - Если репозиторий приватный и тянете образ из GHCR — один раз выполните `docker login ghcr.io` (PAT с правом `read:packages`).
+   > - Если переезжаете с существующей базы (например, systemd-сервиса `obol.service`), сначала остановите старый сервис, сохраните бэкап и перенесите файл SQLite в том `obol_data` (`/data/obol.sqlite`).
+
+2. **Запустите стек:**
 
    ```bash
-   docker compose --profile https cp caddy:/data/caddy/pki/authorities/local/root.crt ./obol-root-ca.crt
+   # Готовый образ из GHCR:
+   docker compose up -d
+
+   # Или локальная сборка из исходников:
+   docker compose up -d --build
    ```
 
-   *(На iOS: установить профиль и включить полное доверие в «Настройки → Основные → Об этом устройстве → Доверие сертификатам».)*
+   *(Без `COMPOSE_PROFILES=https` поднимется только `obol` на `http://127.0.0.1:8080`.)*
+
+3. **Проверьте конфигурацию Caddy, здоровье и версию:**
+
+   ```bash
+   docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
+   docker compose exec obol wget -qO- http://127.0.0.1:8080/api/health
+   ```
+
+   Ответ `/api/health` должен содержать `"ok":true`, `"version"` и `"commit"`.
+
+4. **Настройте локальное имя и сертификат (для работы PWA и Service Worker на телефоне):**
+   - Направьте `obol.work` → `<WireGuard-IP>` в локальном DNS (AdGuard/Pi-hole/роутер) или в `hosts` на устройствах.
+   - Один раз экспортируйте корневой сертификат Caddy ([Caddyfile](Caddyfile)) и добавьте его в доверенные на устройствах:
+
+     ```bash
+     docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./obol-root-ca.crt
+     ```
+
+     *(На iOS: установить профиль и включить полное доверие в «Настройки → Основные → Об этом устройстве → Доверие сертификатам».)*
+
+5. **Настройте бота в веб-интерфейсе:** откройте `https://obol.work` → **Настройки → Система, Telegram и бэкапы** и задайте токен бота, ID группы/чата и топик. Дублировать чат/топик в `.env` не нужно — и бэкапы, и заменяемое сообщение об обновлении версии берутся оттуда автоматически.
 
 ### Фоновое автообновление из GitHub
 
 Один коммит в `main` = один прогон проверок и одна сборка образа: workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) после успешного `verify` публикует образ в `ghcr.io/<owner>/<repo>:latest` (с кэшем слоёв и автоматическим прикреплением тега `v*`, если делать `git push origin main v1.x.y`). На домашнем сервере без открытых портов обновление работает по pull-схеме через [scripts/auto-update.sh](scripts/auto-update.sh):
 
-1. В `.env` задайте `OBOL_IMAGE=ghcr.io/avp-dev/obol:latest` (и `COMPOSE_PROFILES=https`, `OBOL_TRUST_PRIVATE_PROXY=true`, если используете Caddy). Для приватного репозитория один раз выполните `docker login ghcr.io`.
-2. Добавьте задание в `crontab -e`:
+```cron
+*/15 * * * * /path/to/obol/scripts/auto-update.sh >> /var/log/obol-update.log 2>&1
+```
 
-   ```cron
-   */15 * * * * /path/to/obol/scripts/auto-update.sh >> /var/log/obol-update.log 2>&1
-   ```
+Если новый образ не появился, скрипт тихо завершается без перезапуска. Если появился — останавливает контейнер (сброс SQLite WAL), сохраняет бэкап в `./backups/` (хранит 5 последних), запускает новый образ и ждёт `healthy`. После запуска новой версии сам Obol **автоматически редактирует одно и то же статус-сообщение** в Telegram (`v1.1.1 → v1.1.2`), используя настройки из **Настройки → Система**. Текущая версия, коммит и время сборки также видны в футере вкладки **Система**.
 
-Если новый образ не появился, скрипт тихо завершается без перезапуска. Если появился — останавливает контейнер (сброс SQLite WAL), сохраняет бэкап в `./backups/` (хранит 5 последних), запускает новый образ и ждёт `healthy`. После запуска новой версии сам Obol **автоматически редактирует одно и то же статус-сообщение** в Telegram (`v1.1.1 → v1.1.2`), используя бота, чат и топик из **Настройки → Система** — ничего дублировать в `.env` не нужно.
+### Восстановление SQLite из бэкапа
+
+- Для локального файла БД используйте [scripts/restore.sh](scripts/restore.sh) (проверяет заголовок `SQLite format 3`, сохраняет копию текущей БД `*.before-restore-*`, удаляет старые `-wal`/`-shm` и атомарно подменяет файл):
+
+  ```bash
+  ./scripts/restore.sh ./backups/backup.sqlite /path/to/obol.sqlite
+  ```
+
+- Для Docker-тома `obol_data`: остановите `obol` (`docker compose stop obol`), восстановите файл в `/data/obol.sqlite` (предварительно удалив `/data/obol.sqlite-wal` и `/data/obol.sqlite-shm`) и запустите `docker compose start obol`. Если бэкап был скачан из Telegram, токен бота из него вырезан — при необходимости задайте его повторно в **Настройки → Система** (или через `TELEGRAM_BOT_TOKEN` в `.env`).
 
 ### Вариант 2: Локальный запуск для разработки
 
