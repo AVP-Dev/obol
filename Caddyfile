@@ -1,0 +1,20 @@
+# Локальный HTTPS reverse proxy для Obol (WireGuard / приватная сеть).
+# Использует встроенный локальный CA Caddy (tls internal):
+# публичный домен, DNS и открытые порты наружу не нужны.
+#
+# Переменные окружения (необязательно):
+#   OBOL_HOST=obol.work
+#   OBOL_UPSTREAM=obol:8080  (или 127.0.0.1:8080 при запуске Caddy на хосте)
+#
+# Чтобы браузер/телефон доверял сертификату (нужно для PWA, Service Worker и Secure-кук),
+# один раз экспортируйте корневой сертификат и добавьте его в доверенные на устройствах:
+#   docker compose --profile https cp caddy:/data/caddy/pki/authorities/local/root.crt ./obol-root-ca.crt
+#   (при установке Caddy на хост: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt)
+
+{$OBOL_HOST:obol.work} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy {$OBOL_UPSTREAM:obol:8080} {
+		header_up X-Real-IP {remote_host}
+	}
+}

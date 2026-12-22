@@ -549,7 +549,11 @@ func (s *Service) GetAccrual(ctx context.Context, userID, id int64) (*MonthlyAcc
 }
 
 func (s *Service) SetAccrualPaid(ctx context.Context, userID, id int64, paid bool) (*MonthlyAccrual, error) {
-	if _, err := s.GetAccrual(ctx, userID, id); err != nil {
+	item, err := s.GetAccrual(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.EnsureMonthOpen(ctx, userID, item.ProfileID, item.YearMonth); err != nil {
 		return nil, err
 	}
 	if paid {

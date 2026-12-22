@@ -100,13 +100,15 @@ func (s *Service) ListPayouts(ctx context.Context, userID int64, yearMonth strin
 		return nil, err
 	}
 
-	// Works and additional accruals per profile for the month.
+	// Works and additional accruals per profile for the month (only in profile base currency).
 	worksByProfile := map[int64]int64{}
 	wRows, err := s.db.QueryContext(ctx, `
 		SELECT we.profile_id, COALESCE(SUM(we.total_cents), 0)
 		FROM work_entries we
 		JOIN work_profiles wp ON wp.id = we.profile_id
+		LEFT JOIN profile_settings ps ON ps.profile_id = wp.id
 		WHERE wp.user_id = ? AND we.work_date >= ? AND we.work_date <= ?
+		  AND (we.currency = '' OR UPPER(we.currency) = UPPER(COALESCE(NULLIF(json_extract(ps.payment_rules_json, '$.currency'), ''), 'BYN')))
 		GROUP BY we.profile_id
 	`, userID, startDate, endDate)
 	if err != nil {
@@ -127,7 +129,9 @@ func (s *Service) ListPayouts(ctx context.Context, userID int64, yearMonth strin
 		SELECT ma.profile_id, COALESCE(SUM(ma.amount_cents), 0)
 		FROM monthly_accruals ma
 		JOIN work_profiles wp ON wp.id = ma.profile_id
+		LEFT JOIN profile_settings ps ON ps.profile_id = wp.id
 		WHERE wp.user_id = ? AND ma.year_month = ?
+		  AND (ma.currency = '' OR UPPER(ma.currency) = UPPER(COALESCE(NULLIF(json_extract(ps.payment_rules_json, '$.currency'), ''), 'BYN')))
 		GROUP BY ma.profile_id
 	`, userID, ym)
 	if err != nil {

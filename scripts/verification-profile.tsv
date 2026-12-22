@@ -1,5 +1,6 @@
 # name	layer	required	command
 go-vet	static	1	cd backend && go vet ./...
+go-build	build	1	cd backend && go build -o /dev/null ./cmd/obol
 go-test	positive	1	cd backend && go test -race ./...
 frontend-typecheck	static	1	cd frontend && npm run typecheck
 frontend-build	build	1	cd frontend && npm run build

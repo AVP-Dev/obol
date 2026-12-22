@@ -155,11 +155,7 @@ func (s *Service) List(ctx context.Context, userID int64, filter ListFilter) ([]
 		where = append(where, "o.client_name = ?")
 		args = append(args, c)
 	}
-	if q := strings.TrimSpace(filter.Search); q != "" {
-		like := "%" + q + "%"
-		where = append(where, "(o.title LIKE ? OR o.client_name LIKE ? OR o.description LIKE ?)")
-		args = append(args, like, like, like)
-	}
+	searchLower := strings.ToLower(strings.TrimSpace(filter.Search))
 	today := time.Now().Format("2006-01-02")
 	if filter.OverdueOnly {
 		where = append(where, "o.deadline IS NOT NULL AND o.deadline != '' AND o.deadline < ? AND o.status IN ('new','in_progress','pending')")
@@ -210,6 +206,13 @@ func (s *Service) List(ctx context.Context, userID int64, filter ListFilter) ([]
 		ord, err := scanOrder(rows, today)
 		if err != nil {
 			return nil, err
+		}
+		if searchLower != "" {
+			if !strings.Contains(strings.ToLower(ord.Title), searchLower) &&
+				!strings.Contains(strings.ToLower(ord.ClientName), searchLower) &&
+				!strings.Contains(strings.ToLower(ord.Description), searchLower) {
+				continue
+			}
 		}
 		result = append(result, ord)
 	}

@@ -215,16 +215,38 @@
   --color-outline-variant: #E4BEB9;
 }
 
+/* Bundled Material Symbols Outlined variable subset (wght 100..700, FILL 0..1)
+   containing the 27 icons used by Obol so icons render offline without CDN access:
+   account_balance_wallet,add,add_card,assignment,assignment_turned_in,calendar_today,
+   category,check_circle,chevron_left,chevron_right,close,construction,contrast,dark_mode,
+   dashboard,database,delete,download,edit,error,light_mode,logout,payments,send,settings,tune,work */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  src: url('../assets/material-symbols-outlined.woff2') format('woff2');
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: block;
+}
+
 .material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
   display: inline-block;
   width: 1em;
   height: 1em;
   line-height: 1 !important;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
   box-sizing: content-box;
   overflow: hidden;
-  white-space: nowrap;
-  direction: ltr;
   vertical-align: middle;
+  font-feature-settings: 'liga';
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
 }
 
 @media (prefers-reduced-motion: reduce) {

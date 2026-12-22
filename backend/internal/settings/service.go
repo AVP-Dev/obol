@@ -170,7 +170,11 @@ func (s *Service) GetView(ctx context.Context, userID int64) (*AppSettingsView, 
 
 func (s *Service) Update(ctx context.Context, userID int64, input UpdateSettingsInput) (*AppSettingsView, error) {
 	if input.Currency != nil && strings.TrimSpace(*input.Currency) != "" {
-		if err := s.SetAppSetting(ctx, KeyCurrency, strings.TrimSpace(*input.Currency)); err != nil {
+		cur := strings.ToUpper(strings.TrimSpace(*input.Currency))
+		if !isValidCurrencyCode(cur) {
+			return nil, model.NewValidationError("недопустимый код валюты (2–8 латинских букв)")
+		}
+		if err := s.SetAppSetting(ctx, KeyCurrency, cur); err != nil {
 			return nil, err
 		}
 	}
@@ -258,7 +262,12 @@ func (s *Service) Update(ctx context.Context, userID int64, input UpdateSettings
 		}
 	}
 	if input.DeadlineNotifyDays != nil {
-		if err := s.SetAppSetting(ctx, KeyDeadlineNotifyDays, strings.TrimSpace(*input.DeadlineNotifyDays)); err != nil {
+		raw := strings.TrimSpace(*input.DeadlineNotifyDays)
+		days, err := strconv.Atoi(raw)
+		if err != nil || days < 0 || days > 365 {
+			return nil, model.NewValidationError("количество дней уведомления должно быть целым числом от 0 до 365")
+		}
+		if err := s.SetAppSetting(ctx, KeyDeadlineNotifyDays, strconv.Itoa(days)); err != nil {
 			return nil, err
 		}
 	}
@@ -351,9 +360,12 @@ func (s *Service) ExportCSV(ctx context.Context, userID int64, yearMonth string,
 
 	rows, err := s.conn.QueryContext(ctx, fmt.Sprintf(`
 		SELECT we.work_date, wp.name, COALESCE(o.title, ''), we.work_type_name,
-		       we.object_location, we.quantity, we.unit, we.unit_price_cents, we.total_cents, we.comment
+		       we.object_location, we.quantity, we.unit, we.unit_price_cents, we.total_cents,
+		       CASE WHEN we.currency <> '' THEN we.currency ELSE COALESCE(json_extract(ps.payment_rules_json, '$.currency'), 'BYN') END,
+		       we.comment
 		FROM work_entries we
 		JOIN work_profiles wp ON wp.id = we.profile_id
+		LEFT JOIN profile_settings ps ON ps.profile_id = wp.id
 		LEFT JOIN orders o ON o.id = we.order_id
 		WHERE %s
 		ORDER BY we.work_date ASC, we.id ASC
@@ -368,13 +380,13 @@ func (s *Service) ExportCSV(ctx context.Context, userID int64, yearMonth string,
 	buf.Write([]byte{0xEF, 0xBB, 0xBF})
 	w := csv.NewWriter(&buf)
 	w.Comma = ';'
-	_ = w.Write([]string{"Дата", "Профиль", "Заказ", "Вид работы", "Объект", "Количество", "Ед.", "Тариф", "Сумма", "Комментарий"})
+	_ = w.Write([]string{"Дата", "Профиль", "Заказ", "Вид работы", "Объект", "Количество", "Ед.", "Тариф", "Сумма", "Валюта", "Комментарий"})
 
 	for rows.Next() {
-		var workDate, profName, orderTitle, wtName, objLoc, unit, comment string
+		var workDate, profName, orderTitle, wtName, objLoc, unit, currency, comment string
 		var qty float64
 		var priceCents, totalCents int64
-		if err := rows.Scan(&workDate, &profName, &orderTitle, &wtName, &objLoc, &qty, &unit, &priceCents, &totalCents, &comment); err != nil {
+		if err := rows.Scan(&workDate, &profName, &orderTitle, &wtName, &objLoc, &qty, &unit, &priceCents, &totalCents, &currency, &comment); err != nil {
 			return nil, "", err
 		}
 		_ = w.Write([]string{
@@ -387,6 +399,7 @@ func (s *Service) ExportCSV(ctx context.Context, userID int64, yearMonth string,
 			sanitizeCSVCell(unit),
 			fmt.Sprintf("%.2f", model.CentsToFloat(priceCents)),
 			fmt.Sprintf("%.2f", model.CentsToFloat(totalCents)),
+			sanitizeCSVCell(currency),
 			sanitizeCSVCell(comment),
 		})
 	}
@@ -678,4 +691,41 @@ func ParseBackupState(raw string, slots int) TelegramBackupState {
 		st.NextSlot = 0
 	}
 	return st
+}
+
+// SanitizeBackupFile removes sensitive runtime credentials (Telegram bot token
+// and active session hashes) from a temporary SQLite backup copy before sharing
+// it externally (for example, sending to Telegram), then VACUUMs the copy so
+// deleted values do not remain in free pages.
+func SanitizeBackupFile(ctx context.Context, backupPath string) error {
+	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000", backupPath)
+	copyDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("open backup copy: %w", err)
+	}
+	defer func() { _ = copyDB.Close() }()
+	copyDB.SetMaxOpenConns(1)
+
+	if _, err := copyDB.ExecContext(ctx, `DELETE FROM app_settings WHERE key = ?`, KeyTelegramBotToken); err != nil {
+		return fmt.Errorf("strip bot token from backup: %w", err)
+	}
+	if _, err := copyDB.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
+		return fmt.Errorf("strip sessions from backup: %w", err)
+	}
+	if _, err := copyDB.ExecContext(ctx, `VACUUM`); err != nil {
+		return fmt.Errorf("vacuum sanitized backup: %w", err)
+	}
+	return nil
+}
+
+func isValidCurrencyCode(code string) bool {
+	if len(code) < 2 || len(code) > 8 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		if code[i] < 'A' || code[i] > 'Z' {
+			return false
+		}
+	}
+	return true
 }

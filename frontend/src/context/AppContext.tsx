@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api, AppSettingsView, AuthStatus, Order, Profile, WorkType } from '../api/client';
+import { api, ApiError, AppSettingsView, AuthStatus, Order, Profile, WorkType } from '../api/client';
 import { currentMonthISO, todayISO } from '../utils/format';
 
 export type NavPage =
@@ -34,6 +34,7 @@ export interface QueuedWorkEntry {
   custom_name?: string;
   unit?: string;
   unit_price?: number;
+  currency?: string;
   save_to_catalog?: boolean;
   order_id?: number | null;
   work_date: string;
@@ -86,6 +87,8 @@ interface AppContextValue {
 
   isOnline: boolean;
   offlineQueue: QueuedWorkEntry[];
+  offlineSyncError: string;
+  clearOfflineSyncError: () => void;
   enqueueOfflineWorkEntry: (entry: Omit<QueuedWorkEntry, 'localId'>) => void;
   syncOfflineQueue: () => Promise<number>;
   getCachedProfileCatalog: (profileId: number) => { workTypes: WorkType[]; orders: Order[] };
@@ -186,7 +189,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dataVersion, setDataVersion] = useState<number>(0);
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [offlineQueue, setOfflineQueue] = useState<QueuedWorkEntry[]>(readOfflineQueue);
+  const [offlineSyncError, setOfflineSyncError] = useState<string>('');
   const offlineCacheRef = useRef<OfflineCache>(readOfflineCache());
+
+  const clearOfflineSyncError = useCallback(() => setOfflineSyncError(''), []);
 
   const setSelectedProfileId = useCallback((id: string) => {
     setSelectedProfileIdState(id);
@@ -279,6 +285,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setProfiles([]);
         setSettingsView(null);
+        offlineCacheRef.current = { workTypesByProfile: {}, ordersByProfile: {} };
+        try {
+          localStorage.removeItem(OFFLINE_CACHE_KEY);
+        } catch {
+          // ignore
+        }
       }
     } finally {
       setLoadingAuth(false);
@@ -301,6 +313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const curr = readOfflineQueue();
     if (curr.length === 0) return 0;
     const remaining: QueuedWorkEntry[] = [];
+    const droppedMessages: string[] = [];
     let synced = 0;
     for (const item of curr) {
       try {
@@ -310,6 +323,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           custom_name: item.custom_name,
           unit: item.unit,
           unit_price: item.unit_price,
+          currency: item.currency,
           save_to_catalog: item.save_to_catalog,
           order_id: item.order_id,
           work_date: item.work_date,
@@ -318,12 +332,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           comment: item.comment,
         });
         synced++;
-      } catch {
-        remaining.push(item);
+      } catch (err) {
+        const isTerminalClientErr =
+          err instanceof ApiError &&
+          err.status >= 400 &&
+          err.status < 500 &&
+          err.status !== 401 &&
+          err.status !== 408 &&
+          err.status !== 429;
+        if (isTerminalClientErr) {
+          droppedMessages.push(`${item.label} (${err.message})`);
+        } else {
+          remaining.push(item);
+        }
       }
     }
     writeOfflineQueue(remaining);
     setOfflineQueue(remaining);
+    if (droppedMessages.length > 0) {
+      setOfflineSyncError(`Не удалось синхронизировать: ${droppedMessages.join('; ')}`);
+    } else if (remaining.length === 0 && synced > 0) {
+      setOfflineSyncError('');
+    }
     if (synced > 0) {
       bumpDataVersion();
       await refreshShell();
@@ -405,6 +435,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         bumpDataVersion,
         isOnline,
         offlineQueue,
+        offlineSyncError,
+        clearOfflineSyncError,
         enqueueOfflineWorkEntry,
         syncOfflineQueue,
         getCachedProfileCatalog,

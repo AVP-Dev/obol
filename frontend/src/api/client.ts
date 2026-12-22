@@ -397,7 +397,7 @@ export interface AppSettingsView {
   };
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
     super(message);

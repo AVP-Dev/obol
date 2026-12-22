@@ -182,7 +182,10 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
       </header>
       )}
 
-      <main className={embedded ? 'flex flex-col gap-lg w-full' : 'p-lg md:p-xl flex flex-col gap-lg w-full'}>
+      {(() => {
+        const Wrapper: React.ElementType = embedded ? 'div' : 'main';
+        return (
+      <Wrapper className={embedded ? 'flex flex-col gap-lg w-full' : 'p-lg md:p-xl flex flex-col gap-lg w-full'}>
         {/* Monthly Summary & Filters */}
         <section className="p-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-wrap items-center justify-between gap-md">
           <div className="flex flex-wrap items-center gap-md">
@@ -261,9 +264,28 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 Итого за месяц
               </span>
-              <span className="font-mono text-mono-lg tabular-nums text-light-primary dark:text-dark-primary">
-                {formatMoney(history?.total_amount ?? 0, currency)}
-              </span>
+              {(() => {
+                const byCur: Record<string, number> = {};
+                for (const entry of history?.entries ?? []) {
+                  const c = entry.currency || profiles.find((p) => p.id === entry.profile_id)?.settings.payment_rules.currency || currency;
+                  byCur[c] = (byCur[c] || 0) + entry.total;
+                }
+                const entries = Object.entries(byCur);
+                if (entries.length > 1) {
+                  return (
+                    <div className="flex flex-wrap justify-end items-center gap-sm font-mono text-mono-md tabular-nums text-light-primary dark:text-dark-primary">
+                      {entries.map(([c, amt]) => (
+                        <span key={c}>{formatMoney(amt, c)}</span>
+                      ))}
+                    </div>
+                  );
+                }
+                return (
+                  <span className="font-mono text-mono-lg tabular-nums text-light-primary dark:text-dark-primary">
+                    {formatMoney(history?.total_amount ?? 0, entries[0]?.[0] || currency)}
+                  </span>
+                );
+              })()}
             </div>
           </div>
         </section>
@@ -403,13 +425,15 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
             </table>
           )}
         </section>
-      </main>
+      </Wrapper>
+        );
+      })()}
 
       <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title="Редактировать запись">
         {editing && (
           <form onSubmit={handleSaveEdit} className="flex flex-col gap-md">
             <div className="p-sm rounded bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
-              <strong>{editing.work_type_name}</strong> · тариф зафиксирован: {formatMoney(editing.unit_price, currency)}/{editing.unit}
+              <strong>{editing.work_type_name}</strong> · тариф зафиксирован: {formatMoney(editing.unit_price, editing.currency || profiles.find((p) => p.id === editing.profile_id)?.settings.payment_rules.currency || currency)}/{editing.unit}
             </div>
             <div className="grid grid-cols-2 gap-md">
               <div className="flex flex-col gap-xs">

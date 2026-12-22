@@ -32,7 +32,7 @@ type UpsertInput struct {
 	Unit        string   `json:"unit"`
 	UnitPrice   *float64 `json:"unit_price,omitempty"`
 	Currency    string   `json:"currency,omitempty"`
-	Description string   `json:"description"`
+	Description *string  `json:"description,omitempty"`
 	IsActive    *bool    `json:"is_active,omitempty"`
 }
 
@@ -139,10 +139,14 @@ func (s *Service) Create(ctx context.Context, userID int64, input UpsertInput) (
 	}
 
 	cur := strings.ToUpper(strings.TrimSpace(input.Currency))
+	desc := ""
+	if input.Description != nil {
+		desc = strings.TrimSpace(*input.Description)
+	}
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO work_types (profile_id, name, unit, unit_price_cents, currency, description, is_active)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, input.ProfileID, name, unit, priceCents, cur, strings.TrimSpace(input.Description), isActive)
+	`, input.ProfileID, name, unit, priceCents, cur, desc, isActive)
 	if err != nil {
 		return nil, fmt.Errorf("insert work type: %w", err)
 	}
@@ -189,13 +193,18 @@ func (s *Service) Update(ctx context.Context, userID, workTypeID int64, input Up
 		cur = existing.Currency
 	}
 
+	desc := existing.Description
+	if input.Description != nil {
+		desc = strings.TrimSpace(*input.Description)
+	}
+
 	// Tariff updates apply only to future work_entries; historical rows keep their own snapshots.
 	if _, err := s.db.ExecContext(ctx, `
 		UPDATE work_types
 		SET name = ?, unit = ?, unit_price_cents = ?, currency = ?, description = ?, is_active = ?,
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		WHERE id = ?
-	`, name, unit, priceCents, cur, strings.TrimSpace(input.Description), activeInt, workTypeID); err != nil {
+	`, name, unit, priceCents, cur, desc, activeInt, workTypeID); err != nil {
 		return nil, fmt.Errorf("update work type: %w", err)
 	}
 	return s.Get(ctx, userID, workTypeID)

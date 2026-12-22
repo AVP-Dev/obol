@@ -228,6 +228,7 @@ export const TimesheetPage: React.FC = () => {
   const handleDelete = async (id: number) => {
     try {
       await api.deleteWorkEntry(id);
+      bumpDataVersion();
       await loadDayEntries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка удаления');
@@ -541,9 +542,28 @@ export const TimesheetPage: React.FC = () => {
                 Стоимость каждой записи фиксируется по тарифу на момент создания
               </p>
             </div>
-            <span className="font-mono text-mono-lg tabular-nums text-light-primary dark:text-dark-primary">
-              {formatMoney(dayTotal, currency)}
-            </span>
+            {(() => {
+              const byCur: Record<string, number> = {};
+              for (const entry of dayEntries) {
+                const c = entry.currency || profiles.find((p) => p.id === entry.profile_id)?.settings.payment_rules.currency || currency;
+                byCur[c] = (byCur[c] || 0) + entry.total;
+              }
+              const entries = Object.entries(byCur);
+              if (entries.length > 1) {
+                return (
+                  <div className="flex flex-wrap items-center gap-sm font-mono text-mono-md tabular-nums text-light-primary dark:text-dark-primary">
+                    {entries.map(([c, amt]) => (
+                      <span key={c}>{formatMoney(amt, c)}</span>
+                    ))}
+                  </div>
+                );
+              }
+              return (
+                <span className="font-mono text-mono-lg tabular-nums text-light-primary dark:text-dark-primary">
+                  {formatMoney(dayTotal, entries[0]?.[0] || currency)}
+                </span>
+              );
+            })()}
           </header>
 
           {dayEntries.length === 0 ? (

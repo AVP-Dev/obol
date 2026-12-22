@@ -122,3 +122,52 @@ func TestSalaryPayoutsAdvanceNextMonth(t *testing.T) {
 		t.Fatalf("unexpected final payout: %+v", decPayouts[1])
 	}
 }
+
+func TestSalaryPayoutsIgnoreForeignCurrencyItems(t *testing.T) {
+	svc, psvc, userID, ctx := newCalendarTestService(t)
+
+	prof := makeSalaryProfile(t, ctx, psvc, svc, userID, func(pr *profiles.PaymentRules) {
+		pr.Currency = "BYN"
+		pr.MultiCurrency = true
+		pr.AdvanceDay = 15
+		pr.AdvanceAmount = 500
+		pr.SalaryPayDay = 5
+	}, 2000)
+
+	// Same-currency BYN bonus (+300) should be included.
+	if _, err := svc.CreateAccrual(ctx, userID, AccrualInput{
+		ProfileID:   prof.ID,
+		YearMonth:   "2026-11",
+		AccrualType: TypeBonus,
+		Title:       "BYN bonus",
+		Amount:      300,
+		Currency:    "BYN",
+		AccrualDate: "2026-11-10",
+	}); err != nil {
+		t.Fatalf("CreateAccrual BYN: %v", err)
+	}
+	// Foreign-currency USD bonus (+1000) must NOT be mixed 1:1 into BYN payout.
+	if _, err := svc.CreateAccrual(ctx, userID, AccrualInput{
+		ProfileID:   prof.ID,
+		YearMonth:   "2026-11",
+		AccrualType: TypeBonus,
+		Title:       "USD bonus",
+		Amount:      1000,
+		Currency:    "USD",
+		AccrualDate: "2026-11-12",
+	}); err != nil {
+		t.Fatalf("CreateAccrual USD: %v", err)
+	}
+
+	payouts, err := svc.ListPayouts(ctx, userID, "2026-11", &prof.ID)
+	if err != nil {
+		t.Fatalf("ListPayouts: %v", err)
+	}
+	if len(payouts) != 2 {
+		t.Fatalf("expected 2 payouts, got %d", len(payouts))
+	}
+	// Expected final: 2000 (salary) + 300 (BYN bonus) - 500 (advance) = 1800 BYN.
+	if payouts[1].PlannedAmount != 1800 {
+		t.Fatalf("expected final planned_amount 1800 BYN (excluding USD bonus), got %v", payouts[1].PlannedAmount)
+	}
+}

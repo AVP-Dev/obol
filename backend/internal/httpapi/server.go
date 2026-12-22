@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -45,17 +44,17 @@ type TelegramReloader interface {
 }
 
 type Server struct {
-	db         *sql.DB
-	auth       *auth.Service
-	profiles   *profiles.Service
-	catalog    *catalog.Service
-	orders     *orders.Service
-	timesheet  *timesheet.Service
-	accruals   *accruals.Service
-	analytics  *analytics.Service
-	settings   *settings.Service
-	tgReloader TelegramReloader
-	appCtx     context.Context
+	db           *sql.DB
+	auth         *auth.Service
+	profiles     *profiles.Service
+	catalog      *catalog.Service
+	orders       *orders.Service
+	timesheet    *timesheet.Service
+	accruals     *accruals.Service
+	analytics    *analytics.Service
+	settings     *settings.Service
+	tgReloader   TelegramReloader
+	appCtx       context.Context
 	staticFS     fs.FS
 	handler      http.Handler
 	loginLimiter *loginRateLimiter
@@ -76,16 +75,16 @@ func NewServer(
 	staticFS fs.FS,
 ) *Server {
 	return &Server{
-		db:         db,
-		auth:       authSvc,
-		profiles:   profilesSvc,
-		catalog:    catalogSvc,
-		orders:     ordersSvc,
-		timesheet:  timesheetSvc,
-		accruals:   accrualsSvc,
-		analytics:  analyticsSvc,
-		settings:   settingsSvc,
-		tgReloader: tgReloader,
+		db:           db,
+		auth:         authSvc,
+		profiles:     profilesSvc,
+		catalog:      catalogSvc,
+		orders:       ordersSvc,
+		timesheet:    timesheetSvc,
+		accruals:     accrualsSvc,
+		analytics:    analyticsSvc,
+		settings:     settingsSvc,
+		tgReloader:   tgReloader,
 		appCtx:       appCtx,
 		staticFS:     staticFS,
 		loginLimiter: newLoginRateLimiter(8, time.Minute),
@@ -332,6 +331,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -352,848 +352,12 @@ func (s *Server) handleUpdateCredentials(w http.ResponseWriter, r *http.Request,
 		writeError(w, err)
 		return
 	}
+	if body.NewPassword != "" {
+		if err := s.auth.RevokeOtherSessions(r.Context(), user.ID, extractToken(r)); err != nil {
+			log.Printf("revoke other sessions after password change: %v", err)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
-}
-
-func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	includeArchived := r.URL.Query().Get("include_archived") == "true"
-	list, err := s.profiles.List(r.Context(), user.ID, includeArchived)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if list == nil {
-		list = []profiles.Profile{}
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input profiles.UpsertInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	p, err := s.profiles.Create(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, p)
-}
-
-func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	p, err := s.profiles.Get(r.Context(), user.ID, id)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, p)
-}
-
-func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var input profiles.UpsertInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	p, err := s.profiles.Update(r.Context(), user.ID, id, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, p)
-}
-
-func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.profiles.Delete(r.Context(), user.ID, id); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleListWorkTypes(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	pidPtr := parseQueryInt64Opt(r, "profile_id")
-	var pid int64
-	if pidPtr != nil {
-		pid = *pidPtr
-	}
-	activeOnly := r.URL.Query().Get("active_only") == "true"
-	list, err := s.catalog.List(r.Context(), user.ID, pid, activeOnly)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if list == nil {
-		list = []catalog.WorkType{}
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) handleCreateWorkType(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input catalog.UpsertInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	wt, err := s.catalog.Create(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, wt)
-}
-
-func (s *Server) handleUpdateWorkType(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var input catalog.UpsertInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	wt, err := s.catalog.Update(r.Context(), user.ID, id, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, wt)
-}
-
-func (s *Server) handleToggleWorkType(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var body struct {
-		IsActive bool `json:"is_active"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	wt, err := s.catalog.SetActive(r.Context(), user.ID, id, body.IsActive)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, wt)
-}
-
-func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	pid := parseQueryInt64Opt(r, "profile_id")
-	list, err := s.orders.List(r.Context(), user.ID, orders.ListFilter{
-		ProfileID:   pid,
-		Status:      r.URL.Query().Get("status"),
-		ClientName:  r.URL.Query().Get("client"),
-		Search:      r.URL.Query().Get("search"),
-		OverdueOnly: r.URL.Query().Get("overdue") == "true",
-		SortBy:      r.URL.Query().Get("sort"),
-	})
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if list == nil {
-		list = []orders.Order{}
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input orders.CreateInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	detail, err := s.orders.Create(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, detail)
-}
-
-func (s *Server) handleGetOrder(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	detail, err := s.orders.GetDetail(r.Context(), user.ID, id)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, detail)
-}
-
-func (s *Server) handleUpdateOrder(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var input orders.UpdateInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	detail, err := s.orders.Update(r.Context(), user.ID, id, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, detail)
-}
-
-func (s *Server) handleUpdateOrderStatus(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var body struct {
-		Status  string `json:"status"`
-		Comment string `json:"comment"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	detail, err := s.orders.UpdateStatus(r.Context(), user.ID, id, body.Status, body.Comment)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, detail)
-}
-
-func (s *Server) handleSetOrderPaid(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var body struct {
-		IsPaid bool `json:"is_paid"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	detail, err := s.orders.SetPaid(r.Context(), user.ID, id, body.IsPaid)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, detail)
-}
-
-func (s *Server) handleDeleteOrder(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.orders.Delete(r.Context(), user.ID, id); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleListClients(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	pid, err := parseQueryInt64Required(r, "profile_id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	list, err := s.orders.ListClients(r.Context(), user.ID, pid)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if list == nil {
-		list = []orders.Client{}
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) handleListWorkEntries(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	q := r.URL.Query()
-	resp, err := s.timesheet.List(r.Context(), user.ID, timesheet.ListFilter{
-		Month:        q.Get("month"),
-		Date:         q.Get("date"),
-		ProfileID:    parseQueryInt64Opt(r, "profile_id"),
-		WorkTypeID:   parseQueryInt64Opt(r, "work_type_id"),
-		OrderID:      parseQueryInt64Opt(r, "order_id"),
-		UnlinkedOnly: q.Get("unlinked") == "true",
-	})
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *Server) handleCreateWorkEntry(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input timesheet.CreateInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	entry, err := s.timesheet.Create(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, entry)
-}
-
-func (s *Server) handleUpdateWorkEntry(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var input timesheet.UpdateInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	entry, err := s.timesheet.Update(r.Context(), user.ID, id, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, entry)
-}
-
-func (s *Server) handleSetWorkEntryPaid(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var body struct {
-		IsPaid bool `json:"is_paid"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	entry, err := s.timesheet.SetPaid(r.Context(), user.ID, id, body.IsPaid)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, entry)
-}
-
-func (s *Server) handleDeleteWorkEntry(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.timesheet.Delete(r.Context(), user.ID, id); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleGetAccrualsOverview(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	q := r.URL.Query()
-	ov, err := s.accruals.GetOverview(r.Context(), user.ID, q.Get("month"), parseQueryInt64Opt(r, "profile_id"))
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, ov)
-}
-
-func (s *Server) handleCreateAccrual(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input accruals.AccrualInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	item, err := s.accruals.CreateAccrual(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, item)
-}
-
-func (s *Server) handleSetAccrualPaid(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	var body struct {
-		IsPaid bool `json:"is_paid"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	item, err := s.accruals.SetAccrualPaid(r.Context(), user.ID, id, body.IsPaid)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, item)
-}
-
-func (s *Server) handleCloseMonth(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var body struct {
-		ProfileID int64  `json:"profile_id"`
-		YearMonth string `json:"year_month"`
-		Note      string `json:"note"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.CloseMonth(r.Context(), user.ID, body.ProfileID, body.YearMonth, body.Note); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleReopenMonth(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	pid, err := parseQueryInt64Required(r, "profile_id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	ym := r.URL.Query().Get("month")
-	if err := s.accruals.ReopenMonth(r.Context(), user.ID, pid, ym); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleDeleteAccrual(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.DeleteAccrual(r.Context(), user.ID, id); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleUpsertSalarySetting(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input accruals.SalarySettingInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.UpsertSalarySetting(r.Context(), user.ID, input); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleUpsertSalaryOverride(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input accruals.SalaryOverrideInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.UpsertMonthlyOverride(r.Context(), user.ID, input); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleDeleteSalaryOverride(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	pid, err := parseQueryInt64Required(r, "profile_id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	ym := r.URL.Query().Get("month")
-	if err := s.accruals.ClearMonthlyOverride(r.Context(), user.ID, pid, ym); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleGetAttendanceCalendar(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	pid, err := parseQueryInt64Required(r, "profile_id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	cal, err := s.accruals.GetMonthCalendar(r.Context(), user.ID, pid, r.URL.Query().Get("month"))
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, cal)
-}
-
-func (s *Server) handleSetDayStatus(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input accruals.DayStatusInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.SetDayStatuses(r.Context(), user.ID, input); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleAddDayEvent(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input accruals.DayEventInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	ev, err := s.accruals.AddDayEvent(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, ev)
-}
-
-func (s *Server) handleDeleteDayEvent(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	id, err := parsePathID(r, "id")
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.DeleteDayEvent(r.Context(), user.ID, id); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleConfirmPayout(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input accruals.ConfirmPayoutInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	payout, err := s.accruals.ConfirmPayout(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, payout)
-}
-
-func (s *Server) handleResetPayout(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input struct {
-		ProfileID int64  `json:"profile_id"`
-		YearMonth string `json:"year_month"`
-		Kind      string `json:"kind"`
-	}
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.accruals.ResetPayout(r.Context(), user.ID, input.ProfileID, input.YearMonth, input.Kind); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	q := r.URL.Query()
-	resp, err := s.analytics.GetDashboard(
-		r.Context(),
-		user.ID,
-		q.Get("month"),
-		q.Get("compare_month"),
-		q.Get("date"),
-		parseQueryInt64Opt(r, "profile_id"),
-	)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	view, err := s.settings.GetView(r.Context(), user.ID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, view)
-}
-
-func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var input settings.UpdateSettingsInput
-	if err := decodeJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	if input.TelegramBotToken != nil && strings.TrimSpace(*input.TelegramBotToken) != "" && s.tgReloader != nil {
-		username, err := s.tgReloader.ValidateToken(r.Context(), strings.TrimSpace(*input.TelegramBotToken))
-		if err != nil {
-			writeError(w, model.NewValidationError("не удалось проверить токен Telegram-бота: "+err.Error()))
-			return
-		}
-		if username != "" {
-			input.TelegramBotUsername = &username
-		}
-	}
-	view, err := s.settings.Update(r.Context(), user.ID, input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if input.TelegramBotToken != nil && s.tgReloader != nil {
-		s.tgReloader.StartOrReload(s.appCtx, *input.TelegramBotToken)
-	}
-	writeJSON(w, http.StatusOK, view)
-}
-
-func (s *Server) handleGenerateLinkCode(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	info, err := s.settings.GenerateTelegramLinkCode(r.Context(), user.ID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, info)
-}
-
-func (s *Server) handleUnlinkTelegram(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	if err := s.settings.UnlinkTelegram(r.Context(), user.ID); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleTestTelegram(w http.ResponseWriter, r *http.Request, _ *auth.User) {
-	var body struct {
-		ChatID   string `json:"chat_id"`
-		ThreadID string `json:"thread_id"`
-	}
-	if r.Body != nil {
-		_ = decodeJSON(r, &body)
-	}
-
-	chatStr := strings.TrimSpace(body.ChatID)
-	if chatStr == "" {
-		chatStr, _ = s.settings.GetAppSetting(r.Context(), settings.KeyTelegramNotifyChatID, "")
-	}
-	chatID, err := strconv.ParseInt(strings.TrimSpace(chatStr), 10, 64)
-	if err != nil || chatID == 0 {
-		writeError(w, model.NewValidationError("укажите корректный ID чата или группы Telegram"))
-		return
-	}
-
-	threadStr := strings.TrimSpace(body.ThreadID)
-	if threadStr == "" && strings.TrimSpace(body.ChatID) == "" {
-		threadStr, _ = s.settings.GetAppSetting(r.Context(), settings.KeyTelegramNotifyThreadID, "")
-	}
-	var threadID int64
-	if threadStr != "" {
-		threadID, err = strconv.ParseInt(threadStr, 10, 64)
-		if err != nil || threadID <= 0 {
-			writeError(w, model.NewValidationError("некорректный ID топика Telegram"))
-			return
-		}
-	}
-
-	token, _ := s.settings.GetAppSetting(r.Context(), settings.KeyTelegramBotToken, os.Getenv("TELEGRAM_BOT_TOKEN"))
-	token = strings.TrimSpace(token)
-	if token == "" || s.tgReloader == nil {
-		writeError(w, model.NewValidationError("сначала сохраните токен Telegram-бота"))
-		return
-	}
-
-	msg := "✅ Тестовое уведомление Obol: доставка в выбранный чат настроена."
-	if threadID > 0 {
-		msg = fmt.Sprintf("✅ Тестовое уведомление Obol: группа %d, топик #%d подключены.", chatID, threadID)
-	}
-	if err := s.tgReloader.SendTestNotification(r.Context(), token, chatID, threadID, msg); err != nil {
-		writeError(w, model.NewValidationError("не удалось отправить сообщение в Telegram: "+err.Error()))
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleTelegramBackupNow(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	var body struct {
-		ChatID   string `json:"chat_id"`
-		ThreadID string `json:"thread_id"`
-		Slots    int    `json:"slots"`
-	}
-	if r.Body != nil {
-		_ = decodeJSON(r, &body)
-	}
-
-	chatStr := strings.TrimSpace(body.ChatID)
-	threadStr := strings.TrimSpace(body.ThreadID)
-	if chatStr == "" {
-		chatStr, _ = s.settings.GetAppSetting(r.Context(), settings.KeyTelegramNotifyChatID, "")
-		if threadStr == "" {
-			threadStr, _ = s.settings.GetAppSetting(r.Context(), settings.KeyTelegramNotifyThreadID, "")
-		}
-	}
-	var chatID int64
-	if chatStr != "" {
-		var err error
-		chatID, err = strconv.ParseInt(chatStr, 10, 64)
-		if err != nil || chatID == 0 {
-			writeError(w, model.NewValidationError("некорректный ID чата/группы Telegram"))
-			return
-		}
-	} else {
-		var linkedChat sql.NullInt64
-		_ = s.db.QueryRowContext(r.Context(), `SELECT telegram_chat_id FROM telegram_links WHERE user_id = ?`, user.ID).Scan(&linkedChat)
-		if linkedChat.Valid && linkedChat.Int64 != 0 {
-			chatID = linkedChat.Int64
-			linkThreadStr, _ := s.settings.GetAppSetting(r.Context(), settings.KeyTelegramLinkThreadID, "")
-			if linkThreadStr != "" && threadStr == "" {
-				threadStr = linkThreadStr
-			}
-		}
-	}
-	if chatID == 0 {
-		writeError(w, model.NewValidationError("укажите ID группы/чата или привяжите Telegram для отправки бэкапа"))
-		return
-	}
-
-	var threadID int64
-	if threadStr != "" {
-		var err error
-		threadID, err = strconv.ParseInt(threadStr, 10, 64)
-		if err != nil || threadID < 0 {
-			writeError(w, model.NewValidationError("некорректный ID топика Telegram"))
-			return
-		}
-	}
-
-	token, _ := s.settings.GetAppSetting(r.Context(), settings.KeyTelegramBotToken, os.Getenv("TELEGRAM_BOT_TOKEN"))
-	token = strings.TrimSpace(token)
-	if token == "" || s.tgReloader == nil {
-		writeError(w, model.NewValidationError("сначала сохраните токен Telegram-бота"))
-		return
-	}
-
-	_, _, _, cfgSlots, _ := s.settings.GetTelegramBackupConfig(r.Context())
-	slots := body.Slots
-	if slots <= 0 {
-		slots = cfgSlots
-	}
-	if slots < 1 || slots > 10 {
-		writeError(w, model.NewValidationError("количество слотов должно быть от 1 до 10"))
-		return
-	}
-
-	if _, err := s.tgReloader.SendBackupNow(r.Context(), token, chatID, threadID, slots); err != nil {
-		writeError(w, model.NewValidationError("не удалось отправить бэкап в Telegram: "+err.Error()))
-		return
-	}
-	view, err := s.settings.GetView(r.Context(), user.ID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, view)
-}
-
-func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request, user *auth.User) {
-	q := r.URL.Query()
-	data, filename, err := s.settings.ExportCSV(r.Context(), user.ID, q.Get("month"), parseQueryInt64Opt(r, "profile_id"))
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
-}
-
-func (s *Server) handleBackupSQLite(w http.ResponseWriter, r *http.Request, _ *auth.User) {
-	backupPath, err := s.settings.CreateBackupFile(r.Context())
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	defer func() { _ = os.Remove(backupPath) }()
-
-	f, err := os.Open(backupPath)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	defer f.Close()
-
-	filename := "obol-backup-" + time.Now().Format("20060102-150405") + ".sqlite"
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f)
-}
-
-func (s *Server) handleListBackups(w http.ResponseWriter, _ *http.Request, _ *auth.User) {
-	items, err := s.settings.ListBackups()
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, items)
-}
-
-func (s *Server) handleRunBackup(w http.ResponseWriter, r *http.Request, _ *auth.User) {
-	if _, err := s.settings.RunAutoBackup(r.Context(), 7); err != nil {
-		writeError(w, err)
-		return
-	}
-	items, err := s.settings.ListBackups()
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, items)
 }
 
 func (s *Server) spaHandler(rootFS fs.FS) http.Handler {
@@ -1209,25 +373,32 @@ func (s *Server) spaHandler(rootFS fs.FS) http.Handler {
 		}
 		if f, err := rootFS.Open(clean); err == nil {
 			_ = f.Close()
+			if clean == "index.html" || clean == "sw.js" || clean == "manifest.webmanifest" {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
 		// Fallback to index.html for SPA client routing.
+		w.Header().Set("Cache-Control", "no-cache")
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/"
 		fileServer.ServeHTTP(w, r2)
 	})
 }
 
+func isHTTPSRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expiresAt time.Time) {
-	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
 		Expires:  expiresAt,
 		HttpOnly: true,
-		Secure:   isHTTPS,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -1341,6 +512,7 @@ func (l *loginRateLimiter) Allow(key string) bool {
 	defer l.mu.Unlock()
 	now := time.Now()
 	cutoff := now.Add(-l.window)
+	l.sweepIfNeeded(cutoff)
 	recent := l.prune(key, cutoff)
 	return len(recent) < l.maxFails
 }
@@ -1350,6 +522,7 @@ func (l *loginRateLimiter) RecordFailure(key string) {
 	defer l.mu.Unlock()
 	now := time.Now()
 	cutoff := now.Add(-l.window)
+	l.sweepIfNeeded(cutoff)
 	recent := l.prune(key, cutoff)
 	l.fails[key] = append(recent, now)
 }
@@ -1358,6 +531,15 @@ func (l *loginRateLimiter) Reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.fails, key)
+}
+
+func (l *loginRateLimiter) sweepIfNeeded(cutoff time.Time) {
+	if len(l.fails) < 256 {
+		return
+	}
+	for k := range l.fails {
+		l.prune(k, cutoff)
+	}
 }
 
 func (l *loginRateLimiter) prune(key string, cutoff time.Time) []time.Time {
@@ -1381,13 +563,30 @@ func (l *loginRateLimiter) prune(key string, cutoff time.Time) []time.Time {
 	return entries
 }
 
+func isTrustedProxy(host string) bool {
+	if host == "" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("OBOL_TRUST_PRIVATE_PROXY"))); v == "1" || v == "true" || v == "yes" {
+		return ip.IsPrivate()
+	}
+	return false
+}
+
 func clientIP(r *http.Request) string {
 	host := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		host = h
 	}
-	if host == "127.0.0.1" || host == "::1" || host == "" {
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+	if isTrustedProxy(host) {
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
 			return xri
 		}
 	}

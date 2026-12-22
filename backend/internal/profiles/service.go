@@ -425,6 +425,9 @@ func normalizeSettings(cfg Settings) Settings {
 	if _, err := time.Parse("15:04", pr.TelegramPollTime); err != nil {
 		pr.TelegramPollTime = "19:00"
 	}
+	if _, err := time.Parse("15:04", pr.WorkRemindTime); err != nil {
+		pr.WorkRemindTime = "19:00"
+	}
 	if pr.AdvanceDay < 0 || pr.AdvanceDay > 31 {
 		pr.AdvanceDay = 0
 	}

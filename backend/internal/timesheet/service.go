@@ -421,14 +421,15 @@ func (s *Service) Update(ctx context.Context, userID, entryID int64, input Updat
 	wtName := existing.WorkTypeName
 	wtUnit := existing.Unit
 	wtPriceCents := existing.UnitPriceCents
+	wtCurrency := existing.Currency
 
 	if input.WorkTypeID != nil && (existing.WorkTypeID == nil || *input.WorkTypeID != *existing.WorkTypeID) {
 		var wtActive int
 		err := s.db.QueryRowContext(ctx, `
-			SELECT name, unit, unit_price_cents, is_active
+			SELECT name, unit, unit_price_cents, currency, is_active
 			FROM work_types
 			WHERE id = ? AND profile_id = ?
-		`, *input.WorkTypeID, existing.ProfileID).Scan(&wtName, &wtUnit, &wtPriceCents, &wtActive)
+		`, *input.WorkTypeID, existing.ProfileID).Scan(&wtName, &wtUnit, &wtPriceCents, &wtCurrency, &wtActive)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, model.NewValidationError("вид работы не найден в выбранном профиле")
 		}
@@ -446,10 +447,10 @@ func (s *Service) Update(ctx context.Context, userID, entryID int64, input Updat
 	if _, err := s.db.ExecContext(ctx, `
 		UPDATE work_entries
 		SET work_type_id = ?, order_id = ?, work_date = ?, work_type_name = ?, object_location = ?,
-		    quantity = ?, unit = ?, unit_price_cents = ?, total_cents = ?, comment = ?,
+		    quantity = ?, unit = ?, unit_price_cents = ?, total_cents = ?, currency = ?, comment = ?,
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		WHERE id = ?
-	`, wtID, orderID, workDate, wtName, objectLocation, quantity, wtUnit, wtPriceCents, totalCents, comment, entryID); err != nil {
+	`, wtID, orderID, workDate, wtName, objectLocation, quantity, wtUnit, wtPriceCents, totalCents, wtCurrency, comment, entryID); err != nil {
 		return nil, fmt.Errorf("update work entry: %w", err)
 	}
 
@@ -457,8 +458,14 @@ func (s *Service) Update(ctx context.Context, userID, entryID int64, input Updat
 }
 
 func (s *Service) SetPaid(ctx context.Context, userID, entryID int64, paid bool) (*WorkEntry, error) {
-	if _, err := s.Get(ctx, userID, entryID); err != nil {
+	existing, err := s.Get(ctx, userID, entryID)
+	if err != nil {
 		return nil, err
+	}
+	if s.accruals != nil {
+		if err := s.accruals.EnsureMonthOpen(ctx, userID, existing.ProfileID, existing.WorkDate[:7]); err != nil {
+			return nil, err
+		}
 	}
 	if paid {
 		_, err := s.db.ExecContext(ctx, `

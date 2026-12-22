@@ -53,6 +53,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
   const [entriesByDate, setEntriesByDate] = useState<Record<string, WorkEntry[]>>({});
   const [dayModal, setDayModal] = useState<CalendarDay | null>(null);
   const [modalStatus, setModalStatus] = useState('');
+  const [modalLegacyNote, setModalLegacyNote] = useState('');
   const [modalEvents, setModalEvents] = useState<DayEvent[]>([]);
   const [newEventTitle, setNewEventTitle] = useState('');
   const [modalError, setModalError] = useState('');
@@ -84,9 +85,13 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
   }, [load]);
 
   const openDayModal = (day: CalendarDay) => {
+    const rawNote = (day.note || '').trim();
+    const events = day.events ?? [];
+    const duplicated = rawNote !== '' && events.some((ev) => ev.title.trim() === rawNote);
     setDayModal(day);
     setModalStatus(day.status || '');
-    setModalEvents(day.events ?? []);
+    setModalLegacyNote(duplicated ? '' : rawNote);
+    setModalEvents(events);
     setNewEventTitle('');
     setModalError('');
   };
@@ -143,7 +148,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
         profile_id: profileId,
         work_date: dayModal.date,
         status: modalStatus,
-        note: dayModal.note || '',
+        note: modalLegacyNote.trim(),
       });
       setDayModal(null);
       await load();
@@ -264,11 +269,12 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
           const isWeekdayHoliday = day.calendar_kind === 1 && day.weekday <= 5 && !day.scheduled;
           const dayWorks = entriesByDate[day.date] || [];
           const dayEvents = day.events ?? [];
-          const hasNote = Boolean(day.note && day.note.trim() !== '');
-          const eventCount = dayEvents.length + (hasNote ? 1 : 0);
+          const trimmedNote = (day.note || '').trim();
+          const hasUniqueNote = trimmedNote !== '' && !dayEvents.some((ev) => ev.title.trim() === trimmedNote);
+          const eventCount = dayEvents.length + (hasUniqueNote ? 1 : 0);
           const eventsTooltip = [
             ...dayEvents.map((ev) => ev.title),
-            ...(hasNote && day.note ? [day.note] : []),
+            ...(hasUniqueNote ? [trimmedNote] : []),
           ].join('; ');
 
           return (
@@ -387,6 +393,20 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
             {modalError && (
               <div role="alert" className="p-sm rounded bg-light-error-container text-light-on-error-container font-body text-body-sm">
                 {modalError}
+              </div>
+            )}
+
+            {modalLegacyNote && (
+              <div className="flex items-center justify-between gap-sm px-sm py-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm">
+                <span className="min-w-0 break-words">Заметка: {modalLegacyNote}</span>
+                <button
+                  type="button"
+                  onClick={() => setModalLegacyNote('')}
+                  aria-label="Удалить заметку"
+                  className="font-label text-label-sm text-light-error dark:text-dark-error hover:underline shrink-0"
+                >
+                  Убрать
+                </button>
               </div>
             )}
 

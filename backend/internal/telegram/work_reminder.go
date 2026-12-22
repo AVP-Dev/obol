@@ -95,7 +95,7 @@ func (b *Bot) CheckAndNotifyDailyWorkReminder(ctx context.Context, api API, now 
 		}
 		// Skip if today is marked in attendance as non-working (day_off, vacation, sick, unpaid).
 		var attStatus string
-		_ = b.db.QueryRowContext(ctx, `SELECT COALESCE(status, '') FROM attendance_days WHERE profile_id = ? AND work_date = ?`, c.profileID, today).Scan(&attStatus)
+		_ = b.db.QueryRowContext(ctx, `SELECT COALESCE(status, '') FROM profile_day_statuses WHERE profile_id = ? AND work_date = ?`, c.profileID, today).Scan(&attStatus)
 		if attStatus == "day_off" || attStatus == "vacation" || attStatus == "sick" || attStatus == "unpaid" {
 			continue
 		}
@@ -143,25 +143,38 @@ func (b *Bot) CheckAndNotifyDailyWorkReminder(ctx context.Context, api API, now 
 	return sent, nil
 }
 
-func (b *Bot) handleWorkReminderCallback(ctx context.Context, api API, cb *CallbackQuery, _ int64, data string) error {
+func (b *Bot) handleWorkReminderCallback(ctx context.Context, api API, cb *CallbackQuery, userID int64, data string) error {
+	ownsProfile := func(pid int64) bool {
+		if pid <= 0 {
+			return false
+		}
+		var one int
+		return b.db.QueryRowContext(ctx, `SELECT 1 FROM work_profiles WHERE id = ? AND user_id = ?`, pid, userID).Scan(&one) == nil
+	}
+
 	if strings.HasPrefix(data, "worklog_skip:") {
 		parts := strings.Split(strings.TrimPrefix(data, "worklog_skip:"), ":")
-		if len(parts) == 2 {
-			if pid, err := strconv.ParseInt(parts[0], 10, 64); err == nil {
-				dateStr := parts[1]
-				_, _ = b.db.ExecContext(ctx, `
-					INSERT OR IGNORE INTO telegram_poll_alerts (profile_id, period_key, sent_date)
-					VALUES (?, ?, ?)
-				`, pid, "work_remind:"+dateStr, dateStr)
-			}
+		if len(parts) != 2 {
+			_ = api.AnswerCallbackQuery(ctx, cb.ID, "Ошибка формата")
+			return nil
 		}
+		pid, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || !ownsProfile(pid) {
+			_ = api.AnswerCallbackQuery(ctx, cb.ID, "Профиль не найден")
+			return nil
+		}
+		dateStr := parts[1]
+		_, _ = b.db.ExecContext(ctx, `
+			INSERT OR IGNORE INTO telegram_poll_alerts (profile_id, period_key, sent_date)
+			VALUES (?, ?, ?)
+		`, pid, "work_remind:"+dateStr, dateStr)
 		_ = api.AnswerCallbackQuery(ctx, cb.ID, "Пропущено")
 		return api.SendMessage(ctx, cb.Message.Chat.ID, "⏭ Пропущено на сегодня.", mainReplyKeyboard())
 	}
 
 	if strings.HasPrefix(data, "worklog_start:") {
 		pid, err := strconv.ParseInt(strings.TrimPrefix(data, "worklog_start:"), 10, 64)
-		if err != nil {
+		if err != nil || !ownsProfile(pid) {
 			_ = api.AnswerCallbackQuery(ctx, cb.ID, "Некорректный профиль")
 			return nil
 		}

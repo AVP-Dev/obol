@@ -8,6 +8,7 @@ import {
   formatDateRU,
   formatMoney,
   formatMonthLabel,
+  formatMonthName,
   formatMonthPeriod,
   formatMonthShort,
   formatQty,
@@ -87,17 +88,29 @@ export const DashboardPage: React.FC = () => {
   const calendarProfile = activeProfile
     ?? profiles.find((p) => p.settings.payment_rules.use_attendance_calendar && p.settings.payment_rules.has_fixed_salary)
     ?? profiles[0];
-  const confirmedPayoutsTotal = (accruals?.payouts ?? [])
+  const payoutsList = accruals?.payouts ?? [];
+  const confirmedPayoutsTotal = payoutsList
     .filter((po) => po.status === 'confirmed')
     .reduce((sum, po) => sum + po.actual_amount, 0);
-  const factReceivedTotal = confirmedPayoutsTotal + (data?.totals.paid_total ?? 0);
+  const confirmedFinalProfileIds = new Set(
+    payoutsList.filter((po) => po.status === 'confirmed' && po.kind === 'final').map((po) => po.profile_id)
+  );
+  const paidAccrualsInConfirmedFinal = (accruals?.accruals ?? [])
+    .filter((a) => a.is_paid && confirmedFinalProfileIds.has(a.profile_id))
+    .reduce((sum, a) => sum + a.amount, 0);
+  const allShownConfirmedFinal =
+    confirmedFinalProfileIds.size > 0 &&
+    (isSingleProfile || (profiles.length > 0 && profiles.every((p) => confirmedFinalProfileIds.has(p.id))));
+  const effectivePaidItems = allShownConfirmedFinal
+    ? 0
+    : Math.max(0, (data?.totals.paid_total ?? 0) - paidAccrualsInConfirmedFinal);
+  const factReceivedTotal = confirmedPayoutsTotal + effectivePaidItems;
   const remainingToReceive = data ? Math.max(0, data.totals.total - factReceivedTotal) : 0;
   const showWorks = activeProfile ? (activeProfile.settings.enabled_sections.timesheet || activeProfile.settings.accounting_model.track_works) : true;
   const showSalary = activeProfile ? (activeProfile.settings.enabled_sections.accruals && activeProfile.settings.payment_rules.has_fixed_salary && activeProfile.settings.payment_rules.show_salary && activeProfile.settings.payment_rules.salary_counted) : true;
   const showAccruals = activeProfile ? (activeProfile.settings.enabled_sections.accruals && activeProfile.settings.accounting_model.track_additional_accruals) : true;
   const showOrders = activeProfile ? (activeProfile.settings.enabled_sections.orders && activeProfile.settings.accounting_model.track_orders) : true;
   const showDeadlines = activeProfile ? activeProfile.settings.accounting_model.track_deadlines : true;
-  const showQuickWork = activeProfile ? activeProfile.settings.enabled_sections.timesheet : true;
   const showQtyUnits = activeProfile ? activeProfile.settings.accounting_model.track_quantity_units : true;
   const worksPct = data && data.totals.total > 0 ? ((data.totals.works / data.totals.total) * 100).toFixed(1) : '0.0';
   const diffSign = data && data.comparison.diff >= 0 ? '+' : '';
@@ -188,16 +201,6 @@ export const DashboardPage: React.FC = () => {
               <span className="material-symbols-outlined text-title-md">chevron_right</span>
             </button>
           </div>
-          {showQuickWork && (
-            <button
-              type="button"
-              onClick={() => openQuickEntry()}
-              className="inline-flex items-center gap-xs h-9 px-md rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-sm"
-            >
-              <span className="material-symbols-outlined text-body-md">add</span>
-              <span>Работа</span>
-            </button>
-          )}
         </div>
 
         {/* Orders Status Strip */}
@@ -286,11 +289,11 @@ export const DashboardPage: React.FC = () => {
                       </div>
                     )}
                     {!data.mixed_currencies && (
-                      <div className="flex flex-wrap items-center gap-md font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      <div className="flex flex-wrap items-center gap-x-md gap-y-xs font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         <span className="text-light-secondary dark:text-dark-secondary">
                           Получено (Факт): {formatMoney(factReceivedTotal, currency)}
                         </span>
-                        <span>·</span>
+                        <span className="hidden sm:inline" aria-hidden="true">·</span>
                         <span>Осталось получить: {formatMoney(remainingToReceive, currency)}</span>
                       </div>
                     )}
@@ -314,30 +317,36 @@ export const DashboardPage: React.FC = () => {
                 </div>
 
                 {/* Formula Equation */}
-                <div className="flex flex-wrap items-center gap-sm px-md py-sm rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
-                  <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Формула:</span>
-                  {showWorks && (
-                    <span className="font-mono text-mono-sm tabular-nums text-light-secondary dark:text-dark-secondary">
-                      {formatMoney(data.totals.works, currency)}
-                    </span>
-                  )}
-                  {showSalary && (
-                    <>
-                      {showWorks && <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">+</span>}
-                      <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                        {formatMoney(data.totals.salary, currency)}
+                {!data.mixed_currencies ? (
+                  <div className="flex flex-wrap items-center gap-sm px-md py-sm rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Формула:</span>
+                    {showWorks && (
+                      <span className="font-mono text-mono-sm tabular-nums text-light-secondary dark:text-dark-secondary">
+                        {formatMoney(data.totals.works, currency)}
                       </span>
-                    </>
-                  )}
-                  {showAccruals && (
-                    <>
-                      {(showWorks || showSalary) && <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">+</span>}
-                      <span className="font-mono text-mono-sm tabular-nums text-light-tertiary dark:text-dark-tertiary">
-                        {formatMoney(data.totals.accruals, currency)}
-                      </span>
-                    </>
-                  )}
-                </div>
+                    )}
+                    {showSalary && (
+                      <>
+                        {showWorks && <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">+</span>}
+                        <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                          {formatMoney(data.totals.salary, currency)}
+                        </span>
+                      </>
+                    )}
+                    {showAccruals && (
+                      <>
+                        {(showWorks || showSalary) && <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">+</span>}
+                        <span className="font-mono text-mono-sm tabular-nums text-light-tertiary dark:text-dark-tertiary">
+                          {formatMoney(data.totals.accruals, currency)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="px-md py-sm rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Итоги разделены по валютам без конвертации
+                  </div>
+                )}
               </div>
 
               {/* Active Breakdown KPI Cards */}
@@ -456,7 +465,7 @@ export const DashboardPage: React.FC = () => {
                       </p>
                     ) : (
                       <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        За {formatMonthShort(data.comparison.compare_month)} начислений не было
+                        За {formatMonthName(data.comparison.compare_month)} начислений не было
                       </p>
                     )}
                   </div>

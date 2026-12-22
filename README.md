@@ -87,6 +87,39 @@ docker compose up -d --build
 
 Приложение будет доступно на `http://localhost:8080`, база SQLite сохраняется в том `obol_data`.
 
+### Локальный HTTPS через Caddy (`https://obol.work`, для PWA в приватной сети/WireGuard)
+
+Для работы Service Worker, офлайн-очереди и установки PWA на телефоне браузеру нужен HTTPS. В `docker-compose.yaml` добавлен опциональный профиль `https` с [Caddyfile](Caddyfile) (`tls internal` — без публичного домена и открытых портов наружу):
+
+1. Скопируйте `.env.example` в `.env` и укажите свой WireGuard-IP в `OBOL_CADDY_BIND_HOST` (например, `10.0.0.2`), а также нужную `TZ`.
+2. Запустите стек с Caddy:
+
+   ```bash
+   docker compose --profile https up -d --build
+   ```
+
+3. Направьте `obol.work` на WireGuard-IP сервера (через локальный DNS/AdGuard/Pi-hole или `hosts`).
+4. Один раз экспортируйте корневой сертификат Caddy и добавьте его в доверенные на устройствах:
+
+   ```bash
+   docker compose --profile https cp caddy:/data/caddy/pki/authorities/local/root.crt ./obol-root-ca.crt
+   ```
+
+   *(На iOS: установить профиль и включить полное доверие в «Настройки → Основные → Об этом устройстве → Доверие сертификатам».)*
+
+### Фоновое автообновление из GitHub
+
+При push в `main` workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) после прохождения всех проверок собирает и публикует Docker-образ в `ghcr.io/<owner>/<repo>:latest`. На домашнем сервере без открытых портов обновление работает по pull-схеме через [scripts/auto-update.sh](scripts/auto-update.sh):
+
+1. В `.env` задайте `OBOL_IMAGE=ghcr.io/avp-dev/obol:latest` (и `COMPOSE_PROFILES=https`, `OBOL_TRUST_PRIVATE_PROXY=true`, если используете Caddy). Для приватного репозитория один раз выполните `docker login ghcr.io`.
+2. Добавьте задание в `crontab -e`:
+
+   ```cron
+   */15 * * * * /path/to/obol/scripts/auto-update.sh >> /var/log/obol-update.log 2>&1
+   ```
+
+Если новый образ не появился, скрипт тихо завершается без перезапуска. Если появился — останавливает контейнер (сброс SQLite WAL), сохраняет бэкап в `./backups/` (хранит 5 последних), запускает новый образ и ждёт `healthy`.
+
 ### Вариант 2: Локальный запуск для разработки
 
 **Требования:** Go `1.26+`, Node.js `20+`.
@@ -109,9 +142,16 @@ OBOL_STATIC_DIR=../frontend/dist OBOL_DB_PATH=./data/obol.sqlite go run ./cmd/ob
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
-| `OBOL_ADDR` | `:8080` | Адрес и порт HTTP-сервера |
+| `OBOL_IMAGE` | `obol:latest` | Образ контейнера (например, `ghcr.io/avp-dev/obol:latest`) |
+| `OBOL_BIND_HOST` | `127.0.0.1` | Интерфейс публикации порта `OBOL_PORT` |
+| `OBOL_PORT` | `8080` | Порт HTTP-сервера на хосте |
+| `OBOL_ADDR` | `:8080` | Адрес и порт HTTP-сервера внутри контейнера |
 | `OBOL_DB_PATH` | `./data/obol.sqlite` | Путь к файлу SQLite |
 | `OBOL_STATIC_DIR` | `./dist` | Директория собранного фронтенда |
+| `OBOL_HOST` | `obol.work` | Локальное имя для Caddy (`tls internal`) |
+| `OBOL_CADDY_BIND_HOST` | `127.0.0.1` | Интерфейс публикации портов `80`/`443` для Caddy |
+| `OBOL_TRUST_PRIVATE_PROXY` | `false` | Доверять `X-Real-IP` от Caddy внутри Docker-сети |
+| `TZ` | `Europe/Moscow` | Часовой пояс для напоминаний, опросов и бэкапов |
 | `TELEGRAM_BOT_TOKEN` | — | Опциональный токен бота (также настраивается прямо в UI) |
 
 ---

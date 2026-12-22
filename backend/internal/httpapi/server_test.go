@@ -822,3 +822,203 @@ func TestLoginRateLimit(t *testing.T) {
 		t.Fatalf("expected 429 rate limited, got %d: %s", resp.StatusCode, raw)
 	}
 }
+
+func TestRegressionFixes(t *testing.T) {
+	env := newTestEnv(t)
+	client := &http.Client{}
+
+	// Setup user & obtain session #1.
+	resp, raw := doReq(t, client, http.MethodPost, env.ts.URL+"/api/auth/setup", map[string]any{
+		"username": "owner",
+		"password": "secret123",
+	}, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup failed: %d: %s", resp.StatusCode, raw)
+	}
+	cookies1 := resp.Cookies()
+
+	// Login to obtain session #2.
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/auth/login", map[string]any{
+		"username": "owner",
+		"password": "secret123",
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login2 failed: %d: %s", resp.StatusCode, raw)
+	}
+	cookies2 := resp.Cookies()
+
+	// Change password via session #1 -> session #1 stays valid, session #2 revoked.
+	resp, raw = doReq(t, client, http.MethodPatch, env.ts.URL+"/api/auth/credentials", map[string]any{
+		"current_password": "secret123",
+		"username":         "owner",
+		"new_password":     "newsecret456",
+	}, cookies1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update credentials failed: %d: %s", resp.StatusCode, raw)
+	}
+	resp, _ = doReq(t, client, http.MethodGet, env.ts.URL+"/api/profiles", nil, cookies1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("current session should remain valid, got %d", resp.StatusCode)
+	}
+	resp, _ = doReq(t, client, http.MethodGet, env.ts.URL+"/api/profiles", nil, cookies2)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("other session should be revoked after password change, got %d", resp.StatusCode)
+	}
+
+	// Settings validation rejects invalid currency and negative deadline_notify_days.
+	resp, _ = doReq(t, client, http.MethodPatch, env.ts.URL+"/api/settings", map[string]any{
+		"currency": "INVALID123",
+	}, cookies1)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid currency, got %d", resp.StatusCode)
+	}
+	resp, _ = doReq(t, client, http.MethodPatch, env.ts.URL+"/api/settings", map[string]any{
+		"deadline_notify_days": "-5",
+	}, cookies1)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for negative deadline_notify_days, got %d", resp.StatusCode)
+	}
+
+	// Create profile.
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/profiles", map[string]any{
+		"name": "Тест",
+	}, cookies1)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create profile failed: %d: %s", resp.StatusCode, raw)
+	}
+	var prof struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &prof)
+
+	// Catalog partial update preserves description.
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/work-types", map[string]any{
+		"profile_id":  prof.ID,
+		"name":        "Работа BYN",
+		"unit":        "шт",
+		"unit_price":  100,
+		"currency":    "BYN",
+		"description": "Важное описание",
+	}, cookies1)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create wt1 failed: %d: %s", resp.StatusCode, raw)
+	}
+	var wt1 struct {
+		ID          int64  `json:"id"`
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(raw, &wt1)
+	resp, raw = doReq(t, client, http.MethodPut, fmt.Sprintf("%s/api/work-types/%d", env.ts.URL, wt1.ID), map[string]any{
+		"unit_price": 120,
+	}, cookies1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("partial update wt1 failed: %d: %s", resp.StatusCode, raw)
+	}
+	_ = json.Unmarshal(raw, &wt1)
+	if wt1.Description != "Важное описание" {
+		t.Fatalf("expected description preserved on partial update, got %q", wt1.Description)
+	}
+
+	// Second work type in USD -> changing work_type_id on work entry updates currency too.
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/work-types", map[string]any{
+		"profile_id": prof.ID,
+		"name":       "Работа USD",
+		"unit":       "ч",
+		"unit_price": 50,
+		"currency":   "USD",
+	}, cookies1)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create wt2 failed: %d: %s", resp.StatusCode, raw)
+	}
+	var wt2 struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &wt2)
+
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/work-entries", map[string]any{
+		"profile_id":   prof.ID,
+		"work_type_id": wt1.ID,
+		"work_date":    "2026-11-10",
+		"quantity":     1,
+	}, cookies1)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create entry failed: %d: %s", resp.StatusCode, raw)
+	}
+	var entry struct {
+		ID       int64  `json:"id"`
+		Currency string `json:"currency"`
+	}
+	_ = json.Unmarshal(raw, &entry)
+	resp, raw = doReq(t, client, http.MethodPut, fmt.Sprintf("%s/api/work-entries/%d", env.ts.URL, entry.ID), map[string]any{
+		"work_type_id": wt2.ID,
+	}, cookies1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update entry failed: %d: %s", resp.StatusCode, raw)
+	}
+	_ = json.Unmarshal(raw, &entry)
+	if entry.Currency != "USD" {
+		t.Fatalf("expected entry currency updated to USD, got %q", entry.Currency)
+	}
+
+	// CSV export contains Валюта column and USD value.
+	resp, raw = doReq(t, client, http.MethodGet, env.ts.URL+"/api/export/csv?month=2026-11", nil, cookies1)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), ";Валюта;") || !strings.Contains(string(raw), ";USD;") {
+		t.Fatalf("expected CSV with Валюта column and USD, got status=%d body=%s", resp.StatusCode, string(raw))
+	}
+
+	// Closed month blocks SetPaid for both work entries and accruals.
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/accruals", map[string]any{
+		"profile_id":   prof.ID,
+		"year_month":   "2026-11",
+		"accrual_type": "bonus",
+		"title":        "Премия",
+		"amount":       100,
+		"accrual_date": "2026-11-15",
+	}, cookies1)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create accrual failed: %d: %s", resp.StatusCode, raw)
+	}
+	var acc struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &acc)
+
+	resp, _ = doReq(t, client, http.MethodPost, env.ts.URL+"/api/periods/close", map[string]any{
+		"profile_id": prof.ID,
+		"year_month": "2026-11",
+	}, cookies1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("close month failed: %d", resp.StatusCode)
+	}
+	resp, _ = doReq(t, client, http.MethodPatch, fmt.Sprintf("%s/api/work-entries/%d/paid", env.ts.URL, entry.ID), map[string]any{
+		"is_paid": true,
+	}, cookies1)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 marking work entry paid in closed month, got %d", resp.StatusCode)
+	}
+	resp, _ = doReq(t, client, http.MethodPatch, fmt.Sprintf("%s/api/accruals/%d/paid", env.ts.URL, acc.ID), map[string]any{
+		"is_paid": true,
+	}, cookies1)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 marking accrual paid in closed month, got %d", resp.StatusCode)
+	}
+
+	// Case-insensitive Cyrillic search in orders.
+	resp, raw = doReq(t, client, http.MethodPost, env.ts.URL+"/api/orders", map[string]any{
+		"profile_id":  prof.ID,
+		"title":       "МОНТАЖНЫЙ ШКАФ",
+		"client_name": "ООО Вектор",
+	}, cookies1)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create order failed: %d: %s", resp.StatusCode, raw)
+	}
+	resp, raw = doReq(t, client, http.MethodGet, env.ts.URL+"/api/orders?search=%D0%BC%D0%BE%D0%BD%D1%82%D0%B0%D0%B6", nil, cookies1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("search orders failed: %d: %s", resp.StatusCode, raw)
+	}
+	var foundOrders []map[string]any
+	_ = json.Unmarshal(raw, &foundOrders)
+	if len(foundOrders) != 1 {
+		t.Fatalf("expected 1 order matching lowercase Cyrillic search, got %d: %s", len(foundOrders), raw)
+	}
+}

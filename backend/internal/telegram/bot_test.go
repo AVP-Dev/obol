@@ -1,11 +1,14 @@
 package telegram_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -244,8 +247,9 @@ func TestTelegramBotWorkflowNaturalTextAndAPIBridge(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("handle prof callback: %v", err)
 	}
+	futureDeadline := time.Now().AddDate(0, 0, 10).Format("2006-01-02")
 	if err := bot.HandleUpdate(ctx, api, telegram.Update{
-		Message: &telegram.Message{From: tgUser, Chat: telegram.Chat{ID: 555}, Text: "/neworder Новый лендинг | ИП Иванов | 2026-12-20 | Срочно"},
+		Message: &telegram.Message{From: tgUser, Chat: telegram.Chat{ID: 555}, Text: "/neworder Новый лендинг | ИП Иванов | " + futureDeadline + " | Срочно"},
 	}); err != nil {
 		t.Fatalf("handle /neworder: %v", err)
 	}
@@ -709,5 +713,123 @@ func TestDailyWorkReminderAndFreeWorkText(t *testing.T) {
 	}
 	if sent3, err := bot.CheckAndNotifyDailyWorkReminder(ctx, api, nextDay); err != nil || sent3 != 0 {
 		t.Fatalf("expected 0 when work already logged, got %d (err=%v)", sent3, err)
+	}
+
+	// Wednesday marked as vacation in profile_day_statuses -> no reminder.
+	wednesday := time.Date(2026, 12, 16, 19, 30, 0, 0, time.Local)
+	if err := accSvc.SetDayStatuses(ctx, u.ID, accruals.DayStatusInput{
+		ProfileID: prof.ID,
+		WorkDate:  wednesday.Format("2006-01-02"),
+		Status:    accruals.DayVacation,
+	}); err != nil {
+		t.Fatalf("set vacation day status: %v", err)
+	}
+	if sent4, err := bot.CheckAndNotifyDailyWorkReminder(ctx, api, wednesday); err != nil || sent4 != 0 {
+		t.Fatalf("expected 0 on vacation day, got %d (err=%v)", sent4, err)
+	}
+}
+
+type captureBackupAndFailAPI struct {
+	mockTGAPI
+	failSend    bool
+	uploadedDoc []byte
+}
+
+func (c *captureBackupAndFailAPI) SendMessageInTopic(ctx context.Context, chatID, threadID int64, text string, rm any) error {
+	if c.failSend {
+		return errors.New("temporary telegram outage")
+	}
+	return c.mockTGAPI.SendMessageInTopic(ctx, chatID, threadID, text, rm)
+}
+
+func (c *captureBackupAndFailAPI) SendDocumentInTopic(ctx context.Context, chatID, threadID int64, filename string, content []byte, caption string) (int64, error) {
+	c.uploadedDoc = append([]byte(nil), content...)
+	return c.mockTGAPI.SendDocumentInTopic(ctx, chatID, threadID, filename, content, caption)
+}
+
+func TestTelegramBackupStripsSecretsAndDeadlineRetry(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "test.sqlite")
+	conn, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+
+	authSvc := auth.NewService(conn)
+	profSvc := profiles.NewService(conn)
+	catSvc := catalog.NewService(conn, profSvc)
+	ordSvc := orders.NewService(conn, profSvc)
+	accSvc := accruals.NewService(conn, profSvc)
+	tsSvc := timesheet.NewService(conn, profSvc, accSvc)
+	anSvc := analytics.NewService(conn, profSvc, accSvc)
+	setSvc := settings.NewService(conn, dbPath)
+	srv := httpapi.NewServer(ctx, conn, authSvc, profSvc, catSvc, ordSvc, tsSvc, accSvc, anSvc, setSvc, nil, nil)
+	bot := telegram.NewBot(conn, srv, setSvc)
+
+	u, _, _, err := authSvc.Setup(ctx, "secuser", "secret123")
+	if err != nil {
+		t.Fatalf("setup user: %v", err)
+	}
+	prof, err := profSvc.Create(ctx, u.ID, profiles.UpsertInput{Name: "Main"})
+	if err != nil {
+		t.Fatalf("create profile: %v", err)
+	}
+	secretToken := "123456789:TOPSECRET_TOKEN_VALUE_XYZ"
+	if err := setSvc.SetAppSetting(ctx, settings.KeyTelegramBotToken, secretToken); err != nil {
+		t.Fatalf("store bot token: %v", err)
+	}
+
+	linkInfo, _ := setSvc.GenerateTelegramLinkCode(ctx, u.ID)
+	tgUser := &telegram.TgUser{ID: 888001, Username: "secuser"}
+	api := &captureBackupAndFailAPI{}
+	if err := bot.HandleUpdate(ctx, api, telegram.Update{
+		Message: &telegram.Message{From: tgUser, Chat: telegram.Chat{ID: 999}, Text: "/link " + linkInfo.LinkCode},
+	}); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+
+	// Backup uploaded to Telegram must NOT contain the bot token or sessions.
+	if _, err := bot.SendScheduledOrManualBackup(ctx, api, 999, 0, 3, true, time.Now()); err != nil {
+		t.Fatalf("send backup: %v", err)
+	}
+	if len(api.uploadedDoc) == 0 {
+		t.Fatal("expected uploaded backup bytes")
+	}
+	if bytes.Contains(api.uploadedDoc, []byte(secretToken)) {
+		t.Fatal("Telegram backup must not contain plaintext telegram_bot_token")
+	}
+	copyPath := filepath.Join(t.TempDir(), "tg_backup.sqlite")
+	if err := os.WriteFile(copyPath, api.uploadedDoc, 0o600); err != nil {
+		t.Fatalf("write backup copy: %v", err)
+	}
+	copyDB, err := db.Open(copyPath)
+	if err != nil {
+		t.Fatalf("open backup copy: %v", err)
+	}
+	defer copyDB.Close()
+	var sessCount int
+	if err := copyDB.QueryRow(`SELECT COUNT(1) FROM sessions`).Scan(&sessCount); err != nil || sessCount != 0 {
+		t.Fatalf("expected 0 sessions in Telegram backup, got %d (err=%v)", sessCount, err)
+	}
+	// Live DB still keeps the token intact.
+	if liveTok, _ := setSvc.GetAppSetting(ctx, settings.KeyTelegramBotToken, ""); liveTok != secretToken {
+		t.Fatalf("live DB bot token should be untouched, got %q", liveTok)
+	}
+
+	// Deadline alert retries on next tick if first send fails.
+	dueToday := time.Now().Format("2006-01-02")
+	if _, err := ordSvc.Create(ctx, u.ID, orders.CreateInput{
+		ProfileID: prof.ID, Title: "Retry Order", Deadline: &dueToday, Status: "new",
+	}); err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	api.failSend = true
+	if sent, err := bot.CheckAndNotifyDeadlines(ctx, api, time.Now()); err != nil || sent != 0 {
+		t.Fatalf("expected 0 sent when telegram fails, got %d (err=%v)", sent, err)
+	}
+	api.failSend = false
+	if sent, err := bot.CheckAndNotifyDeadlines(ctx, api, time.Now()); err != nil || sent != 1 {
+		t.Fatalf("expected retry to deliver 1 deadline alert after failure, got %d (err=%v)", sent, err)
 	}
 }

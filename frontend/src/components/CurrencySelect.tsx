@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 const PRESET_CURRENCIES: { code: string; label: string }[] = [
   { code: 'BYN', label: '\uE000 BYN' },
@@ -28,17 +28,34 @@ export const CurrencySelect: React.FC<CurrencySelectProps> = ({
   className = 'h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm focus:ring-0',
   ariaLabel = 'Валюта',
 }) => {
-  const cur = (value || 'BYN').toUpperCase();
-  const isCustom = !PRESET_CODES.includes(cur);
+  const normalized = (value || '').trim().toUpperCase();
+  const isPreset = normalized !== '' && PRESET_CODES.includes(normalized);
+  const [customMode, setCustomMode] = useState<boolean>(() => normalized !== '' && !PRESET_CODES.includes(normalized));
+
+  useEffect(() => {
+    if (normalized !== '' && !PRESET_CODES.includes(normalized)) {
+      setCustomMode(true);
+    } else if (isPreset) {
+      setCustomMode(false);
+    }
+  }, [normalized, isPreset]);
+
+  const showCustom = customMode || (normalized !== '' && !isPreset);
 
   return (
     <div className="flex flex-col gap-xs">
       <select
         aria-label={ariaLabel}
-        value={isCustom ? 'OTHER' : cur}
+        value={showCustom ? 'OTHER' : (normalized || 'BYN')}
         onChange={(e) => {
           const val = e.target.value;
-          onChange(val === 'OTHER' ? '' : val);
+          if (val === 'OTHER') {
+            setCustomMode(true);
+            if (isPreset) onChange('');
+          } else {
+            setCustomMode(false);
+            onChange(val);
+          }
         }}
         className={className}
       >
@@ -49,7 +66,7 @@ export const CurrencySelect: React.FC<CurrencySelectProps> = ({
         ))}
         <option value="OTHER">Другая (ввести код)…</option>
       </select>
-      {isCustom && (
+      {showCustom && (
         <input
           type="text"
           maxLength={8}

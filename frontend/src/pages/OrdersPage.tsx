@@ -14,12 +14,18 @@ export const OrdersPage: React.FC = () => {
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('deadline');
   const [search, setSearch] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [overdueOnly, setOverdueOnly] = useState<boolean>(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [ordersList, setOrdersList] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const showLoading = useDelayedLoading(loading && ordersList.length === 0);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 250);
+    return () => window.clearTimeout(t);
+  }, [search]);
 
   // Create/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -63,7 +69,7 @@ export const OrdersPage: React.FC = () => {
         status: statusFilter,
         client: clientFilter,
         sort: sortBy,
-        search,
+        search: debouncedSearch,
         overdue: overdueOnly,
       });
       setOrdersList(list);
@@ -72,7 +78,7 @@ export const OrdersPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedProfileId, statusFilter, clientFilter, sortBy, search, overdueOnly, dataVersion]);
+  }, [selectedProfileId, statusFilter, clientFilter, sortBy, debouncedSearch, overdueOnly, dataVersion]);
 
   useEffect(() => {
     void loadOrders();
@@ -252,6 +258,7 @@ export const OrdersPage: React.FC = () => {
 
   const handleRemoveCustomField = async (key: string) => {
     if (!selectedProfileObj) return;
+    if (!window.confirm('Удалить это поле из настроек профиля?')) return;
     try {
       await api.updateProfile(selectedProfileObj.id, {
         name: selectedProfileObj.name,
@@ -348,7 +355,7 @@ export const OrdersPage: React.FC = () => {
                     : 'border-transparent bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
                 }`}
               >
-                {overdueTotal} просрочен
+                Просрочено: {overdueTotal}
               </button>
             )}
             <span className="px-sm py-xs rounded-sm bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container">
@@ -684,7 +691,9 @@ export const OrdersPage: React.FC = () => {
                 {customFieldDefs.map((cf) => (
                   <div key={cf.key} className="flex flex-col gap-xs">
                     <div className="flex items-center justify-between gap-xs">
-                      <label className="font-label text-label-sm">{cf.label}</label>
+                      <label className="font-label text-label-sm">
+                        {cf.label}{cf.required ? ' *' : ''}
+                      </label>
                       <button
                         type="button"
                         onClick={() => void handleRemoveCustomField(cf.key)}
@@ -694,12 +703,29 @@ export const OrdersPage: React.FC = () => {
                         ×
                       </button>
                     </div>
-                    <input
-                      type={cf.type === 'number' ? 'number' : cf.type === 'date' ? 'date' : 'text'}
-                      value={formCustom[cf.key] ?? ''}
-                      onChange={(e) => setFormCustom((prev) => ({ ...prev, [cf.key]: e.target.value }))}
-                      className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-body text-body-sm focus:ring-0"
-                    />
+                    {cf.type === 'select' && cf.options && cf.options.length > 0 ? (
+                      <select
+                        required={cf.required}
+                        value={formCustom[cf.key] ?? ''}
+                        onChange={(e) => setFormCustom((prev) => ({ ...prev, [cf.key]: e.target.value }))}
+                        className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-body text-body-sm focus:ring-0"
+                      >
+                        <option value="">Выберите...</option>
+                        {cf.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={cf.type === 'number' ? 'number' : cf.type === 'date' ? 'date' : 'text'}
+                        required={cf.required}
+                        value={formCustom[cf.key] ?? ''}
+                        onChange={(e) => setFormCustom((prev) => ({ ...prev, [cf.key]: e.target.value }))}
+                        className="h-9 px-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-body text-body-sm focus:ring-0"
+                      />
+                    )}
                   </div>
                 ))}
               </div>

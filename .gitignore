@@ -47,7 +47,8 @@ htmlcov/
 # Go and other compiled artifacts
 target/
 bin/
-obol
+/obol
+/backend/obol
 obol-linux-*
 backend/-
 backend/data/

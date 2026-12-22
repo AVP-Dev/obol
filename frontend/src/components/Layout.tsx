@@ -34,6 +34,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     activeProfile,
     activeCurrency,
     offlineQueue,
+    offlineSyncError,
+    clearOfflineSyncError,
     syncOfflineQueue,
     isOnline,
     openQuickEntry,
@@ -59,9 +61,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     });
   };
 
-  const tgLinked =
-    Boolean(settingsView?.telegram_link?.linked) ||
-    Boolean(settingsView?.telegram_bot_configured && settingsView?.telegram_notify_chat_id);
+  const tgAccountLinked = Boolean(settingsView?.telegram_link?.linked);
+  const tgGroupConfigured = Boolean(settingsView?.telegram_bot_configured && settingsView?.telegram_notify_chat_id);
+  const tgLinked = tgAccountLinked || tgGroupConfigured;
+  const tgStatusLabel = tgAccountLinked ? 'Активен' : tgGroupConfigured ? 'Чат задан' : 'Не привязан';
   const dbSize = settingsView?.db_size_bytes ?? 0;
 
   const isSectionVisible = (id: NavPage): boolean => {
@@ -306,7 +309,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     : 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant'
                 }`}
               >
-                {tgLinked ? 'Активен' : 'Не привязан'}
+                {tgStatusLabel}
               </span>
             </div>
             <div className="flex items-center justify-between gap-sm px-xs">
@@ -384,6 +387,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         {!isOnline && (
           <div className="px-lg py-xs bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm">
             Нет соединения — новые записи работ сохраняются в локальную очередь
+          </div>
+        )}
+        {offlineSyncError && (
+          <div role="alert" className="px-lg py-xs bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container font-label text-label-sm flex items-center justify-between gap-sm">
+            <span>{offlineSyncError}</span>
+            <button
+              type="button"
+              onClick={clearOfflineSyncError}
+              aria-label="Закрыть сообщение об ошибке синхронизации"
+              className="underline shrink-0"
+            >
+              Закрыть
+            </button>
           </div>
         )}
         {children}

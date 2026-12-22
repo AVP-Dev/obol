@@ -3,15 +3,16 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: obol:latest
+    image: ${OBOL_IMAGE:-obol:latest}
     container_name: obol
     restart: unless-stopped
     ports:
-      - "${OBOL_PORT:-8080}:8080"
+      - "${OBOL_BIND_HOST:-127.0.0.1}:${OBOL_PORT:-8080}:8080"
     environment:
       OBOL_ADDR: ":8080"
       OBOL_DB_PATH: "/data/obol.sqlite"
       OBOL_STATIC_DIR: "/srv/obol/dist"
+      OBOL_TRUST_PRIVATE_PROXY: "${OBOL_TRUST_PRIVATE_PROXY:-false}"
       TZ: "${TZ:-Europe/Moscow}"
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
     volumes:
@@ -23,6 +24,29 @@ services:
       retries: 3
       start_period: 10s
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: obol-caddy
+    restart: unless-stopped
+    profiles: ["https"]
+    depends_on:
+      obol:
+        condition: service_healthy
+    ports:
+      - "${OBOL_CADDY_BIND_HOST:-127.0.0.1}:80:80"
+      - "${OBOL_CADDY_BIND_HOST:-127.0.0.1}:443:443"
+    environment:
+      OBOL_HOST: "${OBOL_HOST:-obol.work}"
+      OBOL_UPSTREAM: "obol:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   obol_data:
+    driver: local
+  caddy_data:
+    driver: local
+  caddy_config:
     driver: local

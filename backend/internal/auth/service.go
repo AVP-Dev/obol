@@ -176,6 +176,17 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	return err
 }
 
+// RevokeOtherSessions deletes all sessions for userID except the session matching keepRawToken.
+func (s *Service) RevokeOtherSessions(ctx context.Context, userID int64, keepRawToken string) error {
+	keepRawToken = strings.TrimSpace(keepRawToken)
+	if keepRawToken == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, userID, hashToken(keepRawToken))
+	return err
+}
+
 func (s *Service) UpdateCredentials(ctx context.Context, userID int64, currentPassword, newUsername, newPassword string) (*User, error) {
 	newUsername = strings.TrimSpace(newUsername)
 	if len(newUsername) < 2 {

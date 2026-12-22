@@ -9,8 +9,8 @@ import {
   formatDateRU,
   currencySymbol,
   formatMoney,
-  formatMonthGenitive,
   formatMonthLabel,
+  formatMonthName,
   shiftMonth,
   todayISO,
 } from '../utils/format';
@@ -183,6 +183,7 @@ export const AccrualsPage: React.FC = () => {
         comment: accComment,
       });
       setAccrualModalOpen(false);
+      bumpDataVersion();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка добавления начисления');
@@ -193,6 +194,7 @@ export const AccrualsPage: React.FC = () => {
     if (!window.confirm('Удалить это начисление?')) return;
     try {
       await api.deleteAccrual(id);
+      bumpDataVersion();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка удаления');
@@ -257,13 +259,38 @@ export const AccrualsPage: React.FC = () => {
               <header className="flex flex-wrap items-center justify-between gap-sm">
                 <div>
                   <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
-                    Фиксированный оклад на {formatMonthGenitive(selectedMonth)}
+                    Фиксированный оклад на {formatMonthName(selectedMonth)}
                   </h2>
                   <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     Автоначисление 1-го числа или ручная корректировка суммы для конкретного месяца
                   </p>
                 </div>
-                <span className="font-mono text-mono-lg tabular-nums">{formatMoney(overview.salary_total, currency)}</span>
+                {(() => {
+                  const visibleSalaries = overview.salaries.filter(
+                    (st) => selectedProfileId !== 'all' || st.show_salary || (st.salary_counted && st.effective_amount > 0)
+                  );
+                  const byCur: Record<string, number> = {};
+                  for (const st of visibleSalaries) {
+                    if (!st.salary_counted || st.effective_amount === 0) continue;
+                    const c = st.currency || currency;
+                    byCur[c] = (byCur[c] || 0) + st.effective_amount;
+                  }
+                  const entries = Object.entries(byCur);
+                  if (entries.length > 1) {
+                    return (
+                      <div className="flex flex-wrap items-center gap-sm font-mono text-mono-md tabular-nums">
+                        {entries.map(([c, amt]) => (
+                          <span key={c}>{formatMoney(amt, c)}</span>
+                        ))}
+                      </div>
+                    );
+                  }
+                  return (
+                    <span className="font-mono text-mono-lg tabular-nums">
+                      {formatMoney(overview.salary_total, entries[0]?.[0] || currency)}
+                    </span>
+                  );
+                })()}
               </header>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-md">
@@ -320,7 +347,7 @@ export const AccrualsPage: React.FC = () => {
                           onClick={() => openSalaryModal(st)}
                           className="font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline disabled:opacity-50"
                         >
-                          {`Сумма за ${formatMonthGenitive(selectedMonth)}`}
+                          {`Сумма за ${formatMonthName(selectedMonth)}`}
                         </button>
                         <button
                           type="button"
@@ -458,9 +485,28 @@ export const AccrualsPage: React.FC = () => {
                 <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
                   Премии, командировочные и корректировки
                 </h2>
-                <span className="font-mono text-mono-lg tabular-nums text-light-tertiary dark:text-dark-tertiary">
-                  {formatMoney(overview.accruals_total, currency)}
-                </span>
+                {(() => {
+                  const byCur: Record<string, number> = {};
+                  for (const item of overview.accruals) {
+                    const c = item.currency || profiles.find((p) => p.id === item.profile_id)?.settings.payment_rules.currency || currency;
+                    byCur[c] = (byCur[c] || 0) + item.amount;
+                  }
+                  const entries = Object.entries(byCur);
+                  if (entries.length > 1) {
+                    return (
+                      <div className="flex flex-wrap items-center gap-sm font-mono text-mono-md tabular-nums text-light-tertiary dark:text-dark-tertiary">
+                        {entries.map(([c, amt]) => (
+                          <span key={c}>{formatMoney(amt, c)}</span>
+                        ))}
+                      </div>
+                    );
+                  }
+                  return (
+                    <span className="font-mono text-mono-lg tabular-nums text-light-tertiary dark:text-dark-tertiary">
+                      {formatMoney(overview.accruals_total, entries[0]?.[0] || currency)}
+                    </span>
+                  );
+                })()}
               </header>
 
               {overview.accruals.length === 0 ? (
@@ -532,7 +578,7 @@ export const AccrualsPage: React.FC = () => {
       <Modal
         open={Boolean(salaryTarget)}
         onClose={() => setSalaryTarget(null)}
-        title={salaryTarget ? `Оклад за ${formatMonthGenitive(selectedMonth)}: ${salaryTarget.profile_name}` : 'Оклад за месяц'}
+        title={salaryTarget ? `Оклад за ${formatMonthName(selectedMonth)}: ${salaryTarget.profile_name}` : 'Оклад за месяц'}
       >
         {salaryTarget && (
           <form onSubmit={handleSaveSalary} className="flex flex-col gap-md">
