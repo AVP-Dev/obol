@@ -12,7 +12,12 @@ WORKDIR /app/backend
 COPY backend/go.mod backend/go.sum* ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/obol ./cmd/obol
+ARG OBOL_VERSION=dev
+ARG OBOL_COMMIT=unknown
+ARG OBOL_BUILT_AT=
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+  -ldflags="-s -w -X github.com/avpdev/obol/internal/buildinfo.Version=${OBOL_VERSION} -X github.com/avpdev/obol/internal/buildinfo.Commit=${OBOL_COMMIT} -X github.com/avpdev/obol/internal/buildinfo.BuiltAt=${OBOL_BUILT_AT}" \
+  -o /out/obol ./cmd/obol
 
 # Stage 3: Minimal Production Runtime
 FROM alpine:3.21

@@ -3,6 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        OBOL_VERSION: "${OBOL_VERSION:-dev}"
+        OBOL_COMMIT: "${OBOL_COMMIT:-local}"
+        OBOL_BUILT_AT: "${OBOL_BUILT_AT:-}"
     image: ${OBOL_IMAGE:-obol:latest}
     container_name: obol
     restart: unless-stopped

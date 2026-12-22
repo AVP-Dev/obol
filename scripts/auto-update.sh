@@ -20,7 +20,7 @@ if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
     "Usage: $0" \
     "Pulls OBOL_IMAGE from GHCR and updates the obol container only when a new image ID is available." \
     "Stops obol cleanly so SQLite WAL is flushed, saves a pre-update backup in ./backups/ (keeps last 5)," \
-    "starts the new container, and waits up to 60s for the healthcheck."
+    "starts the new container, waits up to 60s for the healthcheck, and logs old -> new version/commit."
   exit 0
 fi
 
@@ -45,10 +45,28 @@ log() {
   printf '[%s] obol-update: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
 }
 
+read_version() {
+  local raw ver commit
+  raw="$(docker compose exec -T obol wget -qO- http://127.0.0.1:8080/api/health 2>/dev/null || true)"
+  if [ -z "$raw" ]; then
+    printf 'unknown'
+    return
+  fi
+  ver="$(printf '%s' "$raw" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+  commit="$(printf '%s' "$raw" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')"
+  if [ -n "$ver" ] && [ -n "$commit" ]; then
+    printf '%s (%s)' "$ver" "$commit"
+  else
+    printf '%s' "${ver:-${commit:-unknown}}"
+  fi
+}
+
 BEFORE_CID="$(docker compose ps -q obol 2>/dev/null || true)"
 BEFORE_ID=""
+BEFORE_VER="none"
 if [ -n "$BEFORE_CID" ]; then
   BEFORE_ID="$(docker inspect --format '{{.Image}}' "$BEFORE_CID" 2>/dev/null || true)"
+  BEFORE_VER="$(read_version)"
 fi
 
 docker compose pull --quiet obol
@@ -63,7 +81,7 @@ if [ -n "$BEFORE_ID" ] && [ "$BEFORE_ID" = "$AFTER_ID" ]; then
   exit 0
 fi
 
-log "new image detected (${BEFORE_ID:-none} -> ${AFTER_ID})"
+log "new image detected: ${BEFORE_VER} [${BEFORE_ID:-none}] -> [${AFTER_ID}]"
 
 # Save a consistent pre-update SQLite backup (stopping obol first flushes WAL cleanly).
 mkdir -p backups
@@ -88,11 +106,12 @@ for _ in $(seq 1 30); do
     HEALTH="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CID" 2>/dev/null || echo starting)"
   fi
   if [ "$HEALTH" = "healthy" ]; then
-    log "update succeeded ($AFTER_ID)"
+    AFTER_VER="$(read_version)"
+    log "update succeeded: ${BEFORE_VER} -> ${AFTER_VER}"
     exit 0
   fi
   sleep 2
 done
 
-log "ERROR: container did not become healthy after update. Previous image ID: ${BEFORE_ID:-unknown}"
+log "ERROR: container did not become healthy after update. Previous: ${BEFORE_VER} [${BEFORE_ID:-unknown}]"
 exit 1

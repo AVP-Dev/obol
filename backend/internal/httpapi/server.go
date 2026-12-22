@@ -22,6 +22,7 @@ import (
 	"github.com/avpdev/obol/internal/accruals"
 	"github.com/avpdev/obol/internal/analytics"
 	"github.com/avpdev/obol/internal/auth"
+	"github.com/avpdev/obol/internal/buildinfo"
 	"github.com/avpdev/obol/internal/catalog"
 	"github.com/avpdev/obol/internal/model"
 	"github.com/avpdev/obol/internal/orders"
@@ -246,7 +247,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	bi := buildinfo.Current()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"version":  bi.Version,
+		"commit":   bi.Commit,
+		"built_at": bi.BuiltAt,
+	})
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {

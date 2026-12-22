@@ -71,6 +71,7 @@ export const SettingsPage: React.FC = () => {
   const [salaryByProfile, setSalaryByProfile] = useState<Record<number, ProfileSalaryState>>({});
   const [archivedProfiles, setArchivedProfiles] = useState<Profile[]>([]);
   const [backups, setBackups] = useState<BackupItem[]>([]);
+  const [buildInfo, setBuildInfo] = useState<{ version?: string; commit?: string; built_at?: string } | null>(null);
 
   const loadSalaries = useCallback(() => {
     api
@@ -96,6 +97,10 @@ export const SettingsPage: React.FC = () => {
     api
       .listBackups()
       .then(setBackups)
+      .catch(() => {});
+    api
+      .getHealth()
+      .then((h) => setBuildInfo({ version: h.version, commit: h.commit, built_at: h.built_at }))
       .catch(() => {});
   }, [loadSalaries, loadArchivedProfiles]);
 
@@ -682,7 +687,14 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
         <footer className="pt-sm text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          Obol v1.1.0 · AVPdev · Software Development &amp; Automation ·{' '}
+          <span className="font-mono text-mono-sm">
+            Obol {buildInfo?.version || 'v1.1.1'}
+            {buildInfo?.commit ? ` (${buildInfo.commit})` : ''}
+          </span>
+          {buildInfo?.built_at && (
+            <> · сборка {new Date(buildInfo.built_at).toLocaleString('ru-RU')}</>
+          )}
+          {' · '}AVPdev · Software Development &amp; Automation ·{' '}
           <a
             href="https://avpdev.com/"
             target="_blank"

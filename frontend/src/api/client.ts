@@ -565,4 +565,5 @@ export const api = {
   unlinkTelegram: () => request<{ ok: boolean }>('/api/settings/telegram/link', { method: 'DELETE' }),
   listBackups: () => request<BackupItem[]>('/api/backups'),
   runBackup: () => request<BackupItem[]>('/api/backups/run', { method: 'POST' }),
+  getHealth: () => request<{ ok: boolean; version?: string; commit?: string; built_at?: string }>('/api/health'),
 };

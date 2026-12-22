@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -30,20 +31,40 @@ jobs:
         run: ./scripts/verify-project.sh
 
   publish-image:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: verify
+    concurrency:
+      group: ghcr-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Normalize image name
+      - name: Compute image tags and build metadata
         id: meta
         run: |
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "sha_tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          COMMIT="${GITHUB_SHA::7}"
+          VERSION="$(git describe --tags --abbrev=7 2>/dev/null || echo "sha-${COMMIT}")"
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          {
+            echo "image=${IMAGE}"
+            echo "version=${VERSION}"
+            echo "commit=${COMMIT}"
+            echo "built_at=${BUILT_AT}"
+            echo "tags<<EOF"
+            echo "${IMAGE}:latest"
+            echo "${IMAGE}:sha-${GITHUB_SHA::12}"
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "${IMAGE}:${GITHUB_REF_NAME}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v3
         with:
@@ -55,6 +76,8 @@ jobs:
         with:
           context: .
           push: true
-          tags: |
-            ${{ steps.meta.outputs.image }}:latest
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.sha_tag }}
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            OBOL_VERSION=${{ steps.meta.outputs.version }}
+            OBOL_COMMIT=${{ steps.meta.outputs.commit }}
+            OBOL_BUILT_AT=${{ steps.meta.outputs.built_at }}

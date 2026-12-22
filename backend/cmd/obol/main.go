@@ -15,6 +15,7 @@ import (
 	"github.com/avpdev/obol/internal/accruals"
 	"github.com/avpdev/obol/internal/analytics"
 	"github.com/avpdev/obol/internal/auth"
+	"github.com/avpdev/obol/internal/buildinfo"
 	"github.com/avpdev/obol/internal/catalog"
 	"github.com/avpdev/obol/internal/db"
 	"github.com/avpdev/obol/internal/httpapi"
@@ -102,7 +103,8 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("obol listening on %s (db=%s)", addr, dbPath)
+		bi := buildinfo.Current()
+		log.Printf("obol listening on %s (version=%s commit=%s built_at=%s db=%s)", addr, bi.Version, bi.Commit, bi.BuiltAt, dbPath)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server error: %v", err)
 		}
