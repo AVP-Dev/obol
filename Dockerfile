@@ -12,8 +12,8 @@ WORKDIR /app/backend
 COPY backend/go.mod backend/go.sum* ./
 RUN go mod download
 COPY backend/ ./
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 ARG OBOL_VERSION=dev
 ARG OBOL_COMMIT=unknown
 ARG OBOL_BUILT_AT=
