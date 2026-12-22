@@ -104,6 +104,28 @@ export function formatMonthName(yearMonth: string): string {
   return RU_MONTHS[m - 1].toLowerCase();
 }
 
+const RU_MONTHS_PREP = [
+  'январе',
+  'феврале',
+  'марте',
+  'апреле',
+  'мае',
+  'июне',
+  'июле',
+  'августе',
+  'сентябре',
+  'октябре',
+  'ноябре',
+  'декабре',
+];
+
+export function formatMonthPrepositional(yearMonth: string): string {
+  const [, mStr] = yearMonth.split('-');
+  const m = parseInt(mStr, 10);
+  if (!m || m < 1 || m > 12) return yearMonth;
+  return RU_MONTHS_PREP[m - 1];
+}
+
 export function shiftMonth(yearMonth: string, delta: number): string {
   const [yStr, mStr] = yearMonth.split('-');
   const d = new Date(Date.UTC(parseInt(yStr, 10), parseInt(mStr, 10) - 1 + delta, 1));

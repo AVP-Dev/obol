@@ -105,6 +105,46 @@ type WorkTypeShare struct {
 	SharePercent  float64 `json:"share_percent"`
 }
 
+type PeriodStats struct {
+	FromMonth     string       `json:"from_month"`
+	ToMonth       string       `json:"to_month"`
+	MonthsCount   int          `json:"months_count"`
+	Works         float64      `json:"works"`
+	WorksCents    int64        `json:"works_cents"`
+	Salary        float64      `json:"salary"`
+	SalaryCents   int64        `json:"salary_cents"`
+	Accruals      float64      `json:"accruals"`
+	AccrualsCents int64        `json:"accruals_cents"`
+	Total         float64      `json:"total"`
+	TotalCents    int64        `json:"total_cents"`
+	AvgMonthly    float64      `json:"avg_monthly"`
+	Points        []MonthPoint `json:"points"`
+}
+
+type PayoutFlowItem struct {
+	ProfileID   int64   `json:"profile_id"`
+	ProfileName string  `json:"profile_name"`
+	Currency    string  `json:"currency"`
+	ForMonth    string  `json:"for_month"`
+	Kind        string  `json:"kind"`   // advance | final
+	Status      string  `json:"status"` // pending | confirmed
+	Date        string  `json:"date"`   // paid_date (confirmed) or expected_date (pending)
+	Amount      float64 `json:"amount"`
+	AmountCents int64   `json:"amount_cents"`
+}
+
+type MonthCashflow struct {
+	EarnedReceived   float64          `json:"earned_received"`
+	EarnedRemaining  float64          `json:"earned_remaining"`
+	NextPayoutDate   string           `json:"next_payout_date,omitempty"`
+	NextPayoutAmount float64          `json:"next_payout_amount,omitempty"`
+	ReceivedInMonth  float64          `json:"received_in_month"`
+	ExpectedInMonth  float64          `json:"expected_in_month"`
+	FromPrevReceived float64          `json:"from_prev_received"`
+	FromPrevExpected float64          `json:"from_prev_expected"`
+	Items            []PayoutFlowItem `json:"items"`
+}
+
 type DashboardResponse struct {
 	YearMonth            string             `json:"year_month"`
 	StartDate            string             `json:"start_date"`
@@ -113,10 +153,12 @@ type DashboardResponse struct {
 	MixedCurrencies      bool               `json:"mixed_currencies"`
 	CurrencyTotals       []CurrencySubtotal `json:"currency_totals"`
 	Totals               Totals             `json:"totals"`
+	Cashflow             MonthCashflow      `json:"cashflow"`
 	SelectedDay          DayKPI             `json:"selected_day"`
 	OrdersSummary        OrdersSummary      `json:"orders_summary"`
 	Comparison           Comparison         `json:"comparison"`
 	MonthlyDynamics      []MonthPoint       `json:"monthly_dynamics"`
+	PeriodStats          PeriodStats        `json:"period_stats"`
 	ProfileDistribution  []ProfileShare     `json:"profile_distribution"`
 	WorkTypeDistribution []WorkTypeShare    `json:"work_type_distribution"`
 }
@@ -131,7 +173,7 @@ func NewService(db *sql.DB, profilesSvc *profiles.Service, accrualsSvc *accruals
 	return &Service{db: db, profiles: profilesSvc, accruals: accrualsSvc}
 }
 
-func (s *Service) GetDashboard(ctx context.Context, userID int64, yearMonth, compareMonth, selectedDate string, profileID *int64) (*DashboardResponse, error) {
+func (s *Service) GetDashboard(ctx context.Context, userID int64, yearMonth, compareMonth, selectedDate, fromMonth, toMonth string, profileID *int64) (*DashboardResponse, error) {
 	startDate, endDate, ym, err := model.MonthBounds(yearMonth)
 	if err != nil {
 		return nil, err
@@ -193,7 +235,13 @@ func (s *Service) GetDashboard(ctx context.Context, userID int64, yearMonth, com
 		return nil, err
 	}
 
-	dynamics, err := s.computeDynamics(ctx, userID, ym, 6, profileID)
+	periodStats, err := s.computePeriodStats(ctx, userID, ym, fromMonth, toMonth, profileID)
+	if err != nil {
+		return nil, err
+	}
+	dynamics := periodStats.Points
+
+	cashflow, err := s.computeCashflow(ctx, userID, ym, startDate, endDate, totals.TotalCents, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -306,6 +354,7 @@ func (s *Service) GetDashboard(ctx context.Context, userID int64, yearMonth, com
 		MixedCurrencies: mixed,
 		CurrencyTotals:  currencyTotals,
 		Totals:          totals,
+		Cashflow:        cashflow,
 		SelectedDay:     dayKPI,
 		OrdersSummary:   ordersSummary,
 		Comparison: Comparison{
@@ -317,6 +366,7 @@ func (s *Service) GetDashboard(ctx context.Context, userID int64, yearMonth, com
 			DiffPercent:       diffPct,
 		},
 		MonthlyDynamics:      dynamics,
+		PeriodStats:          periodStats,
 		ProfileDistribution:  profDist,
 		WorkTypeDistribution: wtDist,
 	}, nil
@@ -474,22 +524,56 @@ func (s *Service) computeOrdersSummary(ctx context.Context, userID int64, profil
 	return sum, nil
 }
 
-func (s *Service) computeDynamics(ctx context.Context, userID int64, endYM string, count int, profileID *int64) ([]MonthPoint, error) {
-	base, err := time.Parse("2006-01", endYM)
-	if err != nil {
-		return nil, err
+func (s *Service) computePeriodStats(ctx context.Context, userID int64, selectedYM, fromMonth, toMonth string, profileID *int64) (PeriodStats, error) {
+	var err error
+	if strings.TrimSpace(toMonth) == "" {
+		toMonth = selectedYM
+	} else {
+		_, _, toMonth, err = model.MonthBounds(toMonth)
+		if err != nil {
+			return PeriodStats{}, err
+		}
 	}
-	points := make([]MonthPoint, 0, count)
-	for i := count - 1; i >= 0; i-- {
-		m := base.AddDate(0, -i, 0)
-		ym := m.Format("2006-01")
+	toTime, err := time.Parse("2006-01", toMonth)
+	if err != nil {
+		return PeriodStats{}, err
+	}
+	if strings.TrimSpace(fromMonth) == "" {
+		fromMonth = toTime.AddDate(0, -5, 0).Format("2006-01")
+	} else {
+		_, _, fromMonth, err = model.MonthBounds(fromMonth)
+		if err != nil {
+			return PeriodStats{}, err
+		}
+	}
+	fromTime, err := time.Parse("2006-01", fromMonth)
+	if err != nil {
+		return PeriodStats{}, err
+	}
+	if fromTime.After(toTime) {
+		return PeriodStats{}, model.NewValidationError("начало периода не может быть позже окончания")
+	}
+	monthsCount := (toTime.Year()-fromTime.Year())*12 + int(toTime.Month()-fromTime.Month()) + 1
+	if monthsCount > 24 {
+		return PeriodStats{}, model.NewValidationError("максимальный период статистики — 24 месяца")
+	}
+
+	multiYear := fromTime.Year() != toTime.Year()
+	points := make([]MonthPoint, 0, monthsCount)
+	var sumWorks, sumSalary, sumAccruals, sumTotal int64
+	for cur := fromTime; !cur.After(toTime); cur = cur.AddDate(0, 1, 0) {
+		ym := cur.Format("2006-01")
 		t, err := s.computeMonthTotals(ctx, userID, ym, profileID)
 		if err != nil {
-			return nil, err
+			return PeriodStats{}, err
+		}
+		label := ruShortMonths[int(cur.Month())]
+		if multiYear {
+			label = fmt.Sprintf("%s %02d", label, cur.Year()%100)
 		}
 		points = append(points, MonthPoint{
 			YearMonth:     ym,
-			Label:         ruShortMonths[int(m.Month())],
+			Label:         label,
 			Works:         t.Works,
 			WorksCents:    t.WorksCents,
 			Salary:        t.Salary,
@@ -499,8 +583,187 @@ func (s *Service) computeDynamics(ctx context.Context, userID int64, endYM strin
 			Total:         t.Total,
 			TotalCents:    t.TotalCents,
 		})
+		sumWorks += t.WorksCents
+		sumSalary += t.SalaryCents
+		sumAccruals += t.AccrualsCents
+		sumTotal += t.TotalCents
 	}
-	return points, nil
+	avgCents := int64(0)
+	if monthsCount > 0 {
+		avgCents = int64(math.Round(float64(sumTotal) / float64(monthsCount)))
+	}
+	return PeriodStats{
+		FromMonth:     fromMonth,
+		ToMonth:       toMonth,
+		MonthsCount:   monthsCount,
+		Works:         model.CentsToFloat(sumWorks),
+		WorksCents:    sumWorks,
+		Salary:        model.CentsToFloat(sumSalary),
+		SalaryCents:   sumSalary,
+		Accruals:      model.CentsToFloat(sumAccruals),
+		AccrualsCents: sumAccruals,
+		Total:         model.CentsToFloat(sumTotal),
+		TotalCents:    sumTotal,
+		AvgMonthly:    model.CentsToFloat(avgCents),
+		Points:        points,
+	}, nil
+}
+
+func (s *Service) computeCashflow(ctx context.Context, userID int64, ym, startDate, endDate string, monthTotalCents int64, profileID *int64) (MonthCashflow, error) {
+	cf := MonthCashflow{Items: []PayoutFlowItem{}}
+
+	payoutsCurr, err := s.accruals.ListPayouts(ctx, userID, ym, profileID)
+	if err != nil {
+		return cf, err
+	}
+	prevYM, err := model.PrevMonth(ym)
+	if err != nil {
+		return cf, err
+	}
+	payoutsPrev, err := s.accruals.ListPayouts(ctx, userID, prevYM, profileID)
+	if err != nil {
+		return cf, err
+	}
+
+	// Paid work entries and accruals grouped by profile for deduplicated earned_received.
+	paidItemsByProfile := map[int64]int64{}
+	pwRows, err := s.db.QueryContext(ctx, `
+		SELECT we.profile_id, COALESCE(SUM(we.total_cents), 0)
+		FROM work_entries we
+		JOIN work_profiles wp ON wp.id = we.profile_id
+		WHERE wp.user_id = ? AND we.is_paid = 1 AND we.work_date >= ? AND we.work_date <= ?
+		  AND (? = 0 OR we.profile_id = ?)
+		GROUP BY we.profile_id
+	`, userID, startDate, endDate, optProfileID(profileID), optProfileID(profileID))
+	if err != nil {
+		return cf, fmt.Errorf("sum paid works by profile: %w", err)
+	}
+	for pwRows.Next() {
+		var pid, cents int64
+		if err := pwRows.Scan(&pid, &cents); err == nil {
+			paidItemsByProfile[pid] += cents
+		}
+	}
+	pwRows.Close()
+
+	paRows, err := s.db.QueryContext(ctx, `
+		SELECT ma.profile_id, COALESCE(SUM(ma.amount_cents), 0)
+		FROM monthly_accruals ma
+		JOIN work_profiles wp ON wp.id = ma.profile_id
+		WHERE wp.user_id = ? AND ma.is_paid = 1 AND ma.year_month = ?
+		  AND (? = 0 OR ma.profile_id = ?)
+		GROUP BY ma.profile_id
+	`, userID, ym, optProfileID(profileID), optProfileID(profileID))
+	if err != nil {
+		return cf, fmt.Errorf("sum paid accruals by profile: %w", err)
+	}
+	for paRows.Next() {
+		var pid, cents int64
+		if err := paRows.Scan(&pid, &cents); err == nil {
+			paidItemsByProfile[pid] += cents
+		}
+	}
+	paRows.Close()
+
+	confirmedFinalByProfile := map[int64]bool{}
+	confirmedPayoutsByProfile := map[int64]int64{}
+	var nextPayoutDate string
+	var nextPayoutCents int64
+	for _, po := range payoutsCurr {
+		if po.Status == accruals.PayoutStatusConfirmed {
+			confirmedPayoutsByProfile[po.ProfileID] += po.ActualCents
+			if po.Kind == accruals.PayoutKindFinal {
+				confirmedFinalByProfile[po.ProfileID] = true
+			}
+		} else if po.ExpectedDate > endDate {
+			nextPayoutCents += po.PlannedCents
+			if nextPayoutDate == "" || po.ExpectedDate < nextPayoutDate {
+				nextPayoutDate = po.ExpectedDate
+			}
+		}
+	}
+
+	var earnedReceivedCents int64
+	for pid, cents := range confirmedPayoutsByProfile {
+		earnedReceivedCents += cents
+		// When final payout for a profile is confirmed, it covers that profile's works/accruals.
+		if confirmedFinalByProfile[pid] {
+			delete(paidItemsByProfile, pid)
+		}
+	}
+	for _, cents := range paidItemsByProfile {
+		earnedReceivedCents += cents
+	}
+	earnedRemainingCents := monthTotalCents - earnedReceivedCents
+	if earnedRemainingCents < 0 {
+		earnedRemainingCents = 0
+	}
+	cf.EarnedReceived = model.CentsToFloat(earnedReceivedCents)
+	cf.EarnedRemaining = model.CentsToFloat(earnedRemainingCents)
+	if nextPayoutDate != "" {
+		cf.NextPayoutDate = nextPayoutDate
+		cf.NextPayoutAmount = model.CentsToFloat(nextPayoutCents)
+	}
+
+	// Collect payouts actually received or expected inside calendar month ym (including from prevYM).
+	var recvInMonth, expInMonth, prevRecv, prevExp int64
+	allPayouts := make([]accruals.SalaryPayout, 0, len(payoutsPrev)+len(payoutsCurr))
+	allPayouts = append(allPayouts, payoutsPrev...)
+	allPayouts = append(allPayouts, payoutsCurr...)
+	for _, po := range allPayouts {
+		if po.Status == accruals.PayoutStatusConfirmed && po.PaidDate >= startDate && po.PaidDate <= endDate {
+			cf.Items = append(cf.Items, PayoutFlowItem{
+				ProfileID:   po.ProfileID,
+				ProfileName: po.ProfileName,
+				Currency:    po.Currency,
+				ForMonth:    po.YearMonth,
+				Kind:        po.Kind,
+				Status:      po.Status,
+				Date:        po.PaidDate,
+				Amount:      po.ActualAmount,
+				AmountCents: po.ActualCents,
+			})
+			recvInMonth += po.ActualCents
+			if po.YearMonth != ym {
+				prevRecv += po.ActualCents
+			}
+		} else if po.Status == accruals.PayoutStatusPending && po.ExpectedDate >= startDate && po.ExpectedDate <= endDate && po.PlannedCents > 0 {
+			cf.Items = append(cf.Items, PayoutFlowItem{
+				ProfileID:   po.ProfileID,
+				ProfileName: po.ProfileName,
+				Currency:    po.Currency,
+				ForMonth:    po.YearMonth,
+				Kind:        po.Kind,
+				Status:      po.Status,
+				Date:        po.ExpectedDate,
+				Amount:      po.PlannedAmount,
+				AmountCents: po.PlannedCents,
+			})
+			expInMonth += po.PlannedCents
+			if po.YearMonth != ym {
+				prevExp += po.PlannedCents
+			}
+		}
+	}
+	sort.Slice(cf.Items, func(i, j int) bool {
+		if cf.Items[i].Date != cf.Items[j].Date {
+			return cf.Items[i].Date < cf.Items[j].Date
+		}
+		return cf.Items[i].ForMonth < cf.Items[j].ForMonth
+	})
+
+	cf.ReceivedInMonth = model.CentsToFloat(recvInMonth)
+	cf.ExpectedInMonth = model.CentsToFloat(expInMonth)
+	cf.FromPrevReceived = model.CentsToFloat(prevRecv)
+	cf.FromPrevExpected = model.CentsToFloat(prevExp)
+	return cf, nil
+}
+
+func optProfileID(profileID *int64) int64 {
+	if profileID == nil || *profileID <= 0 {
+		return 0
+	}
+	return *profileID
 }
 
 func (s *Service) computeProfileDistribution(ctx context.Context, userID int64, ym, startDate, endDate string, grandTotalCents int64) ([]ProfileShare, error) {

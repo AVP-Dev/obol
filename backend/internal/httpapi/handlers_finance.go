@@ -229,6 +229,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user *a
 		q.Get("month"),
 		q.Get("compare_month"),
 		q.Get("date"),
+		q.Get("from_month"),
+		q.Get("to_month"),
 		parseQueryInt64Opt(r, "profile_id"),
 	)
 	if err != nil {

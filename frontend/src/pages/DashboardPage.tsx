@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AccrualsOverview, api, DashboardResponse } from '../api/client';
+import { api, DashboardResponse } from '../api/client';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
+import { PeriodStatsChart } from '../components/PeriodStatsChart';
 import { useApp } from '../context/AppContext';
 import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import {
@@ -10,9 +11,8 @@ import {
   formatMonthLabel,
   formatMonthName,
   formatMonthPeriod,
-  formatMonthShort,
+  formatMonthPrepositional,
   formatQty,
-  formatShortMoney,
   shiftMonth,
   todayISO,
 } from '../utils/format';
@@ -30,36 +30,29 @@ export const DashboardPage: React.FC = () => {
     dataVersion,
   } = useApp();
 
-  const [compareMonthOverride, setCompareMonthOverride] = useState<string | null>(null);
-  const compareMonth = compareMonthOverride ?? shiftMonth(selectedMonth, -1);
-  const setCompareMonth = (m: string) => setCompareMonthOverride(m);
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
+  const fromMonth = customRange?.from ?? shiftMonth(selectedMonth, -5);
+  const toMonth = customRange?.to ?? selectedMonth;
   const [data, setData] = useState<DashboardResponse | null>(null);
-  const [accruals, setAccruals] = useState<AccrualsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const showLoading = useDelayedLoading(loading && !data);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setCompareMonthOverride(null);
-  }, [selectedMonth]);
-
-  useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
-    Promise.all([
-      api.getDashboard({
+    api
+      .getDashboard({
         month: selectedMonth,
-        compare_month: compareMonth,
+        from_month: fromMonth,
+        to_month: toMonth,
         date: selectedDate,
         profile_id: selectedProfileId,
-      }),
-      api.getAccruals(selectedMonth, selectedProfileId).catch(() => null),
-    ])
-      .then(([dashRes, accRes]) => {
+      })
+      .then((dashRes) => {
         if (active) {
           setData(dashRes);
-          setAccruals(accRes);
         }
       })
       .catch((err) => {
@@ -71,41 +64,22 @@ export const DashboardPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [selectedMonth, compareMonth, selectedDate, selectedProfileId, dataVersion]);
+  }, [selectedMonth, fromMonth, toMonth, selectedDate, selectedProfileId, dataVersion]);
 
   const currency = data?.currency || 'BYN';
 
   const profileDist = data?.profile_distribution ?? [];
   const workTypeDist = data?.work_type_distribution ?? [];
-  const dynamics = data?.monthly_dynamics ?? [];
-  const compareOptions = [-1, -2, -3, -6].map((d) => shiftMonth(selectedMonth, d));
-  const maxBarTotal = dynamics.length > 0
-    ? Math.max(1, ...dynamics.map((p) => p.total))
-    : 1;
 
   const isSingleProfile = selectedProfileId !== 'all';
   const activeProfile = profiles.find((p) => String(p.id) === selectedProfileId);
   const calendarProfile = activeProfile
     ?? profiles.find((p) => p.settings.payment_rules.use_attendance_calendar && p.settings.payment_rules.has_fixed_salary)
     ?? profiles[0];
-  const payoutsList = accruals?.payouts ?? [];
-  const confirmedPayoutsTotal = payoutsList
-    .filter((po) => po.status === 'confirmed')
-    .reduce((sum, po) => sum + po.actual_amount, 0);
-  const confirmedFinalProfileIds = new Set(
-    payoutsList.filter((po) => po.status === 'confirmed' && po.kind === 'final').map((po) => po.profile_id)
-  );
-  const paidAccrualsInConfirmedFinal = (accruals?.accruals ?? [])
-    .filter((a) => a.is_paid && confirmedFinalProfileIds.has(a.profile_id))
-    .reduce((sum, a) => sum + a.amount, 0);
-  const allShownConfirmedFinal =
-    confirmedFinalProfileIds.size > 0 &&
-    (isSingleProfile || (profiles.length > 0 && profiles.every((p) => confirmedFinalProfileIds.has(p.id))));
-  const effectivePaidItems = allShownConfirmedFinal
-    ? 0
-    : Math.max(0, (data?.totals.paid_total ?? 0) - paidAccrualsInConfirmedFinal);
-  const factReceivedTotal = confirmedPayoutsTotal + effectivePaidItems;
-  const remainingToReceive = data ? Math.max(0, data.totals.total - factReceivedTotal) : 0;
+  const cashflow = data?.cashflow;
+  const factReceivedTotal = cashflow?.earned_received ?? 0;
+  const remainingToReceive = cashflow?.earned_remaining ?? 0;
+  const prevMonthPayoutItems = (cashflow?.items ?? []).filter((it) => it.for_month !== selectedMonth);
   const showWorks = activeProfile ? (activeProfile.settings.enabled_sections.timesheet || activeProfile.settings.accounting_model.track_works) : true;
   const showSalary = activeProfile ? (activeProfile.settings.enabled_sections.accruals && activeProfile.settings.payment_rules.has_fixed_salary && activeProfile.settings.payment_rules.show_salary && activeProfile.settings.payment_rules.salary_counted) : true;
   const showAccruals = activeProfile ? (activeProfile.settings.enabled_sections.accruals && activeProfile.settings.accounting_model.track_additional_accruals) : true;
@@ -113,8 +87,6 @@ export const DashboardPage: React.FC = () => {
   const showDeadlines = activeProfile ? activeProfile.settings.accounting_model.track_deadlines : true;
   const showQtyUnits = activeProfile ? activeProfile.settings.accounting_model.track_quantity_units : true;
   const worksPct = data && data.totals.total > 0 ? ((data.totals.works / data.totals.total) * 100).toFixed(1) : '0.0';
-  const diffSign = data && data.comparison.diff >= 0 ? '+' : '';
-  const diffPctSign = data && data.comparison.diff_percent >= 0 ? '+' : '';
 
   return (
     <>
@@ -274,27 +246,40 @@ export const DashboardPage: React.FC = () => {
                         <span className="font-display text-display-lg-mobile md:text-display-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
                           {formatMoney(data.totals.total, currency)}
                         </span>
-                        {data.comparison.compare_total > 0 && (
-                          <span
-                            className={`inline-flex items-center gap-xs px-sm py-xs rounded-sm font-mono text-mono-sm tabular-nums ${
-                              data.comparison.diff >= 0
-                                ? 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container'
-                                : 'bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container'
-                            }`}
-                          >
-                            {diffPctSign}
-                            {data.comparison.diff_percent.toFixed(1)}% к {formatMonthShort(data.comparison.compare_month)}
-                          </span>
-                        )}
                       </div>
                     )}
                     {!data.mixed_currencies && (
                       <div className="flex flex-wrap items-center gap-x-md gap-y-xs font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         <span className="text-light-secondary dark:text-dark-secondary">
-                          Получено (Факт): {formatMoney(factReceivedTotal, currency)}
+                          Получено за {formatMonthName(selectedMonth).toLowerCase()}: {formatMoney(factReceivedTotal, currency)}
                         </span>
                         <span className="hidden sm:inline" aria-hidden="true">·</span>
                         <span>Осталось получить: {formatMoney(remainingToReceive, currency)}</span>
+                        {remainingToReceive > 0 && cashflow?.next_payout_date && (
+                          <>
+                            <span className="hidden sm:inline" aria-hidden="true">·</span>
+                            <span>выплата {formatDateRU(cashflow.next_payout_date)}</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {prevMonthPayoutItems.length > 0 && (
+                      <div className="mt-xs flex flex-wrap items-center gap-x-sm gap-y-xs px-sm py-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        <span className="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">
+                          Выплаты в {formatMonthPrepositional(selectedMonth)} за прошлый месяц:
+                        </span>
+                        {prevMonthPayoutItems.map((it) => (
+                          <span
+                            key={`${it.profile_id}-${it.for_month}-${it.kind}`}
+                            className={`font-mono text-mono-sm tabular-nums ${
+                              it.status === 'confirmed'
+                                ? 'text-light-secondary dark:text-dark-secondary'
+                                : 'text-light-tertiary dark:text-dark-tertiary'
+                            }`}
+                          >
+                            {it.status === 'confirmed' ? 'Получено' : 'Ожидается'} {formatMoney(it.amount, it.currency)} ({it.profile_name}, {formatDateRU(it.date)})
+                          </span>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -442,116 +427,16 @@ export const DashboardPage: React.FC = () => {
 
             {/* Charts Row */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-stretch">
-              <section
-                aria-label="Динамика и сравнение месяцев"
-                className="lg:col-span-7 p-lg rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col justify-between gap-lg"
-              >
-                <header className="flex flex-wrap items-start justify-between gap-md">
-                  <div className="flex flex-col gap-xs">
-                    <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
-                      Динамика и сравнение
-                    </h2>
-                    {data.comparison.compare_total > 0 ? (
-                      <p
-                        className={`font-mono text-mono-sm tabular-nums ${
-                          data.comparison.diff >= 0
-                            ? 'text-light-secondary dark:text-dark-secondary'
-                            : 'text-light-error dark:text-dark-error'
-                        }`}
-                      >
-                        {formatMonthShort(selectedMonth)} vs {formatMonthShort(data.comparison.compare_month)}: {diffSign}
-                        {formatMoney(data.comparison.diff, currency)} ({diffPctSign}
-                        {data.comparison.diff_percent.toFixed(1)}%)
-                      </p>
-                    ) : (
-                      <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        За {formatMonthName(data.comparison.compare_month)} начислений не было
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-sm">
-                    <label htmlFor="compare-select" className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      Сравнить с:
-                    </label>
-                    <select
-                      id="compare-select"
-                      value={compareMonth}
-                      onChange={(e) => setCompareMonth(e.target.value)}
-                      className="h-8 pl-sm pr-lg rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-sm text-light-on-surface dark:text-dark-on-surface focus:ring-0"
-                    >
-                      {compareOptions.map((ym) => (
-                        <option key={ym} value={ym}>
-                          {formatMonthLabel(ym)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </header>
-
-                {/* Stacked Bar Chart */}
-                <div className="grid grid-cols-6 gap-sm md:gap-md items-end pt-md h-52 border-b border-light-outline-variant dark:border-dark-outline-variant pb-sm">
-                  {dynamics.map((pt) => {
-                    const isCurrent = pt.year_month === selectedMonth;
-                    const barHeightPct = pt.total > 0 ? Math.max(12, Math.round((pt.total / maxBarTotal) * 86)) : 4;
-                    const wPct = pt.total > 0 ? (pt.works / pt.total) * 100 : 0;
-                    const sPct = pt.total > 0 ? (pt.salary / pt.total) * 100 : 0;
-                    const aPct = pt.total > 0 ? (pt.accruals / pt.total) * 100 : 0;
-                    return (
-                      <div key={pt.year_month} className="flex flex-col items-center gap-xs h-full justify-end">
-                        <span
-                          className={`font-mono text-mono-sm tabular-nums ${
-                            isCurrent ? 'text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                          }`}
-                        >
-                          {formatShortMoney(pt.total)}
-                        </span>
-                        <div
-                          className={`w-full max-w-12 flex flex-col gap-0.5 justify-end ${
-                            isCurrent ? 'p-xs rounded border border-light-primary dark:border-dark-primary' : ''
-                          }`}
-                          style={{ height: `${barHeightPct}%` }}
-                        >
-                          {aPct > 0 && (
-                            <div className="w-full rounded-sm bg-light-tertiary dark:bg-dark-tertiary" style={{ height: `${Math.max(8, aPct)}%` }} />
-                          )}
-                          {sPct > 0 && (
-                            <div className="w-full rounded-sm bg-light-primary dark:bg-dark-primary" style={{ height: `${Math.max(8, sPct)}%` }} />
-                          )}
-                          {wPct > 0 && (
-                            <div className="w-full rounded-sm bg-light-secondary dark:bg-dark-secondary" style={{ height: `${Math.max(8, wPct)}%` }} />
-                          )}
-                          {pt.total <= 0 && (
-                            <div className="w-full h-1 rounded-sm bg-light-surface-container-high dark:bg-dark-surface-container-high" />
-                          )}
-                        </div>
-                        <span
-                          className={`font-label text-label-sm ${
-                            isCurrent ? 'text-light-primary dark:text-dark-primary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                          }`}
-                        >
-                          {pt.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-md">
-                  <span className="inline-flex items-center gap-xs font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-light-secondary dark:bg-dark-secondary inline-block" />
-                    Работы
-                  </span>
-                  <span className="inline-flex items-center gap-xs font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-light-primary dark:bg-dark-primary inline-block" />
-                    Оклад
-                  </span>
-                  <span className="inline-flex items-center gap-xs font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-light-tertiary dark:bg-dark-tertiary inline-block" />
-                    Начисления
-                  </span>
-                </div>
-              </section>
+              <PeriodStatsChart
+                stats={data.period_stats}
+                selectedMonth={selectedMonth}
+                currency={currency}
+                mixedCurrencies={data.mixed_currencies}
+                fromMonth={fromMonth}
+                toMonth={toMonth}
+                onChangeRange={(from, to) => setCustomRange({ from, to })}
+                onSelectMonth={(ym) => setSelectedMonth(ym)}
+              />
 
               {/* Distribution Card */}
               {(!isSingleProfile || showWorks) && (

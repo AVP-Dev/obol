@@ -213,6 +213,39 @@
   --color-on-surface-variant: #5B403D;
   --color-outline: #8F6F6C;
   --color-outline-variant: #E4BEB9;
+
+  /* Space-separated RGB channels for Tailwind v3 <alpha-value> opacity modifiers */
+  --color-primary-rgb: 147 0 11;
+  --color-on-primary-rgb: 255 255 255;
+  --color-primary-container-rgb: 185 28 28;
+  --color-on-primary-container-rgb: 255 205 199;
+  --color-secondary-rgb: 69 104 24;
+  --color-on-secondary-rgb: 255 255 255;
+  --color-secondary-container-rgb: 194 237 141;
+  --color-on-secondary-container-rgb: 30 55 0;
+  --color-tertiary-rgb: 0 73 127;
+  --color-on-tertiary-rgb: 255 255 255;
+  --color-tertiary-container-rgb: 0 97 166;
+  --color-on-tertiary-container-rgb: 193 219 255;
+  --color-error-rgb: 186 26 26;
+  --color-on-error-rgb: 255 255 255;
+  --color-error-container-rgb: 255 218 214;
+  --color-on-error-container-rgb: 147 0 10;
+  --color-background-rgb: 255 248 245;
+  --color-on-background-rgb: 31 27 23;
+  --color-surface-rgb: 255 248 245;
+  --color-surface-dim-rgb: 226 216 210;
+  --color-surface-bright-rgb: 255 248 245;
+  --color-surface-container-lowest-rgb: 255 255 255;
+  --color-surface-container-low-rgb: 252 242 235;
+  --color-surface-container-rgb: 246 236 230;
+  --color-surface-container-high-rgb: 240 230 224;
+  --color-surface-container-highest-rgb: 234 225 218;
+  --color-on-surface-rgb: 31 27 23;
+  --color-surface-variant-rgb: 255 218 214;
+  --color-on-surface-variant-rgb: 91 64 61;
+  --color-outline-rgb: 143 111 108;
+  --color-outline-variant-rgb: 228 190 185;
 }
 
 /* Bundled Material Symbols Outlined variable subset (wght 100..700, FILL 0..1)

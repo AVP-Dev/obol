@@ -285,6 +285,51 @@ export interface CurrencySubtotal {
   total: number;
 }
 
+export interface PayoutFlowItem {
+  profile_id: number;
+  profile_name: string;
+  currency: string;
+  for_month: string;
+  kind: 'advance' | 'final';
+  status: 'pending' | 'confirmed';
+  date: string;
+  amount: number;
+  amount_cents: number;
+}
+
+export interface MonthCashflow {
+  earned_received: number;
+  earned_remaining: number;
+  next_payout_date?: string;
+  next_payout_amount?: number;
+  received_in_month: number;
+  expected_in_month: number;
+  from_prev_received: number;
+  from_prev_expected: number;
+  items: PayoutFlowItem[];
+}
+
+export interface MonthPoint {
+  year_month: string;
+  label: string;
+  works: number;
+  salary: number;
+  accruals: number;
+  total: number;
+}
+
+export interface PeriodStats {
+  from_month: string;
+  to_month: string;
+  months_count: number;
+  works: number;
+  salary: number;
+  accruals: number;
+  total: number;
+  avg_monthly: number;
+  points: MonthPoint[];
+}
+
 export interface DashboardResponse {
   year_month: string;
   start_date: string;
@@ -306,6 +351,7 @@ export interface DashboardResponse {
     entries_count: number;
     total_quantity: number;
   };
+  cashflow: MonthCashflow;
   selected_day: {
     date: string;
     amount: number;
@@ -323,14 +369,8 @@ export interface DashboardResponse {
     diff: number;
     diff_percent: number;
   };
-  monthly_dynamics: {
-    year_month: string;
-    label: string;
-    works: number;
-    salary: number;
-    accruals: number;
-    total: number;
-  }[];
+  monthly_dynamics: MonthPoint[];
+  period_stats: PeriodStats;
   profile_distribution: {
     profile_id: number;
     profile_name: string;
@@ -549,9 +589,11 @@ export const api = {
   reopenMonth: (profileId: number, month: string) =>
     request<{ ok: boolean }>(`/api/periods/close?profile_id=${profileId}&month=${encodeURIComponent(month)}`, { method: 'DELETE' }),
 
-  getDashboard: (params: { month: string; compare_month?: string; date: string; profile_id?: string }) => {
+  getDashboard: (params: { month: string; compare_month?: string; from_month?: string; to_month?: string; date: string; profile_id?: string }) => {
     const qs = new URLSearchParams({ month: params.month, date: params.date });
     if (params.compare_month) qs.set('compare_month', params.compare_month);
+    if (params.from_month) qs.set('from_month', params.from_month);
+    if (params.to_month) qs.set('to_month', params.to_month);
     if (params.profile_id && params.profile_id !== 'all') qs.set('profile_id', params.profile_id);
     return request<DashboardResponse>(`/api/analytics/dashboard?${qs.toString()}`);
   },

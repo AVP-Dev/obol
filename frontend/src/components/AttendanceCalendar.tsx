@@ -297,7 +297,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                 (day.scheduled
                   ? 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container'
                   : isHoliday
-                    ? 'border-light-error/40 dark:border-dark-error/40 bg-light-error-container/20 dark:bg-dark-error-container/15'
+                    ? 'border-light-error/40 dark:border-dark-error/40 bg-light-error-container/40 dark:bg-dark-error-container/15'
                     : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low')
               }`}
             >

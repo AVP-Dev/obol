@@ -5,10 +5,10 @@
 ---
 
 ###### Last updated
-Date: 2026-12-22 (Status: Verified — `v1.2.0` released and pushed to `AVP-Dev/obol` `main`)
+Date: 2026-12-22 (Status: Verified — `v1.3.0` released and pushed to `AVP-Dev/obol` `main`)
 
 **Current release & tags:**
-- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → **`v1.2.0`**
+- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → `v1.2.0` (`bd8c27a`) → **`v1.3.0`**
 
 **Key results:**
 1. **Entrypoint, Domain & Security Fixes:**
@@ -33,7 +33,12 @@ Date: 2026-12-22 (Status: Verified — `v1.2.0` released and pushed to `AVP-Dev/
    - Made production calendar country configurable with precedence `OBOL_CALENDAR_COUNTRY` → `app_settings.calendar_country` (UI: Settings → System → `CalendarSection.tsx`) → `by`, with country-scoped cache and non-BY weekend-only offline fallback.
    - Fixed desktop `AttendanceCalendar.tsx` markers (CSS dot + inline SVG star, subtle pill borders, fixed row heights) and shortened the Settings new-password placeholder.
    - Added demo screenshots (`docs/screenshots/`) and updated `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/DESIGN.md`, and `docs/project-structure.md`.
-6. **Verification:**
+6. **Light-Theme Alpha Tokens, Cross-Month Cashflow & Period Stats (`v1.3.0`):**
+   - Added `--color-*-rgb` variables in `frontend/src/styles/tokens.css` and switched Tailwind `light-*` colors to `rgb(var(--color-*-rgb) / <alpha-value>)` so all 23 light-theme opacity utilities (`bg-light-error-container/40`, `border-light-error/40`, `border-light-outline-variant/60`, `text-light-error/80`, badge borders, etc.) compile cleanly in Tailwind v3.
+   - Added server-computed `cashflow` on `GET /api/analytics/dashboard` fixing confirmed-final double-counting across multiple profiles, showing the next-month payout date, and surfacing previous-month payouts received/expected inside the selected month.
+   - Replaced the month comparison dropdown with `PeriodStatsChart.tsx` (`from_month`/`to_month`, quick presets `3 мес` / `6 мес` / `12 мес` / `Год`, period totals, average/month, clickable stacked bars).
+   - Added edit-modal banner and `+ Записать работу` shortcut for completed/cancelled orders in `OrdersPage.tsx`.
+7. **Verification:**
    - `./scripts/verify-project.sh`: `passed: 6 required check(s), 0 warning(s)` (Go `vet`, `build`, `test -race`, TS `typecheck`, Vite `build`, `security-scan: clean`).
 
 **Work in progress:**

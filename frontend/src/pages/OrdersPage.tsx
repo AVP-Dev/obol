@@ -533,6 +533,26 @@ export const OrdersPage: React.FC = () => {
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSave} className="flex flex-col gap-md">
+          {editingDetail && (editingDetail.order.status === 'completed' || editingDetail.order.status === 'cancelled') && (
+            <div className="flex flex-wrap items-center justify-between gap-sm px-md py-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span>
+                Заказ {editingDetail.order.status === 'completed' ? 'завершён' : 'отменён'} — его можно свободно отредактировать или вернуть в работу.
+              </span>
+              {(profiles.find((p) => p.id === editingDetail.order.profile_id)?.settings.enabled_sections.timesheet ?? true) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ord = editingDetail.order;
+                    setModalOpen(false);
+                    openQuickEntry({ profileId: ord.profile_id, orderId: ord.id });
+                  }}
+                  className="font-label text-label-sm text-light-primary dark:text-dark-primary hover:underline whitespace-nowrap"
+                >
+                  + Записать работу
+                </button>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
             <div className="flex flex-col gap-xs">
               <label className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
