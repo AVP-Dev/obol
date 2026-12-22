@@ -35,6 +35,7 @@ const (
 	KeyTelegramBackupTime     = "telegram_backup_time"
 	KeyTelegramBackupSlots    = "telegram_backup_slots"
 	KeyTelegramBackupState    = "telegram_backup_state"
+	KeyAppUpdateNotifyState   = "app_update_notify_state"
 	KeyDeadlineNotifyDays     = "deadline_notify_days"
 	KeyLastBackupAt           = "last_backup_at"
 )

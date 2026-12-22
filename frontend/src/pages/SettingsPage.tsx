@@ -688,7 +688,7 @@ export const SettingsPage: React.FC = () => {
         </div>
         <footer className="pt-sm text-center font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <span className="font-mono text-mono-sm">
-            Obol {buildInfo?.version || 'v1.1.1'}
+            Obol {buildInfo?.version || 'v1.1.2'}
             {buildInfo?.commit ? ` (${buildInfo.commit})` : ''}
           </span>
           {buildInfo?.built_at && (

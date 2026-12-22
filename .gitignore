@@ -60,6 +60,7 @@ backend/data/
 *.sqlite3
 *.db-wal
 *.db-shm
+/backups/
 
 # Local pair-mailbox state
 .pair/

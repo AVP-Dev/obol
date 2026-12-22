@@ -18,6 +18,7 @@ import (
 	"github.com/avpdev/obol/internal/accruals"
 	"github.com/avpdev/obol/internal/analytics"
 	"github.com/avpdev/obol/internal/auth"
+	"github.com/avpdev/obol/internal/buildinfo"
 	"github.com/avpdev/obol/internal/catalog"
 	"github.com/avpdev/obol/internal/db"
 	"github.com/avpdev/obol/internal/httpapi"
@@ -45,8 +46,14 @@ type sentDoc struct {
 }
 
 type mockTGAPI struct {
-	mu        sync.Mutex
-	sent      []sentMessage
+	mu   sync.Mutex
+	sent []sentMessage
+	edits []struct {
+		ChatID    int64
+		MessageID int64
+		Text      string
+	}
+	failEdit  bool
 	docs      []sentDoc
 	nextMsgID int64
 	callbacks []string
@@ -65,9 +72,30 @@ func (m *mockTGAPI) SendMessage(_ context.Context, chatID int64, text string, rm
 }
 
 func (m *mockTGAPI) SendMessageInTopic(_ context.Context, chatID, threadID int64, text string, rm any) error {
+	_, err := m.SendMessageInTopicWithID(context.Background(), chatID, threadID, text, rm)
+	return err
+}
+
+func (m *mockTGAPI) SendMessageInTopicWithID(_ context.Context, chatID, threadID int64, text string, rm any) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.nextMsgID++
+	id := m.nextMsgID
 	m.sent = append(m.sent, sentMessage{ChatID: chatID, ThreadID: threadID, Text: text, ReplyMarkup: rm})
+	return id, nil
+}
+
+func (m *mockTGAPI) EditMessageText(_ context.Context, chatID, messageID int64, text string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failEdit {
+		return errors.New("telegram error editMessageText: Bad Request: message to edit not found")
+	}
+	m.edits = append(m.edits, struct {
+		ChatID    int64
+		MessageID int64
+		Text      string
+	}{ChatID: chatID, MessageID: messageID, Text: text})
 	return nil
 }
 
@@ -831,5 +859,63 @@ func TestTelegramBackupStripsSecretsAndDeadlineRetry(t *testing.T) {
 	api.failSend = false
 	if sent, err := bot.CheckAndNotifyDeadlines(ctx, api, time.Now()); err != nil || sent != 1 {
 		t.Fatalf("expected retry to deliver 1 deadline alert after failure, got %d (err=%v)", sent, err)
+	}
+}
+
+func TestAppVersionUpdateReplaceableMessage(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "test.sqlite")
+	conn, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+	setSvc := settings.NewService(conn, dbPath)
+	bot := telegram.NewBot(conn, nil, setSvc)
+	api := &mockTGAPI{}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+	_ = setSvc.SetAppSetting(ctx, settings.KeyTelegramNotifyChatID, "-100555")
+	_ = setSvc.SetAppSetting(ctx, settings.KeyTelegramNotifyThreadID, "42")
+
+	// Local dev build should not spam.
+	if sent, err := bot.CheckAndNotifyAppVersion(ctx, api, buildinfo.Info{Version: "dev", Commit: "local"}, now); err != nil || sent {
+		t.Fatalf("expected dev/local build to skip notification, got sent=%v err=%v", sent, err)
+	}
+
+	// First real start posts one message to the UI-configured topic.
+	if sent, err := bot.CheckAndNotifyAppVersion(ctx, api, buildinfo.Info{Version: "v1.1.1", Commit: "338edfb"}, now); err != nil || !sent {
+		t.Fatalf("expected first start notification, got sent=%v err=%v", sent, err)
+	}
+	if len(api.sent) != 1 || api.sent[0].ChatID != -100555 || api.sent[0].ThreadID != 42 {
+		t.Fatalf("unexpected initial message: %+v", api.sent)
+	}
+	if !strings.Contains(api.sent[0].Text, "v1.1.1 (338edfb)") {
+		t.Fatalf("expected version label in initial message, got %q", api.sent[0].Text)
+	}
+
+	// Restarting the same build does nothing.
+	if sent, err := bot.CheckAndNotifyAppVersion(ctx, api, buildinfo.Info{Version: "v1.1.1", Commit: "338edfb"}, now); err != nil || sent {
+		t.Fatalf("expected same build restart to skip notification, got sent=%v err=%v", sent, err)
+	}
+
+	// Upgrading edits the exact same message in place.
+	if sent, err := bot.CheckAndNotifyAppVersion(ctx, api, buildinfo.Info{Version: "v1.1.2", Commit: "a1b2c3d"}, now.Add(time.Minute)); err != nil || !sent {
+		t.Fatalf("expected upgrade edit notification, got sent=%v err=%v", sent, err)
+	}
+	if len(api.sent) != 1 || len(api.edits) != 1 || api.edits[0].MessageID != 1 {
+		t.Fatalf("expected 1 sent and 1 edit of msg 1, got sent=%d edits=%+v", len(api.sent), api.edits)
+	}
+	if !strings.Contains(api.edits[0].Text, "v1.1.1 (338edfb) → v1.1.2 (a1b2c3d)") {
+		t.Fatalf("expected upgrade diff in edited text, got %q", api.edits[0].Text)
+	}
+
+	// If the old message was deleted, falls back to sending a new message.
+	api.failEdit = true
+	if sent, err := bot.CheckAndNotifyAppVersion(ctx, api, buildinfo.Info{Version: "v1.1.3", Commit: "deadbee"}, now.Add(2*time.Minute)); err != nil || !sent {
+		t.Fatalf("expected fallback send after failed edit, got sent=%v err=%v", sent, err)
+	}
+	if len(api.sent) != 2 {
+		t.Fatalf("expected 2 total sent messages after deleted-message fallback, got %d", len(api.sent))
 	}
 }

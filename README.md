@@ -109,7 +109,7 @@ docker compose up -d --build
 
 ### Фоновое автообновление из GitHub
 
-При push в `main` workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) после прохождения всех проверок собирает и публикует Docker-образ в `ghcr.io/<owner>/<repo>:latest`. На домашнем сервере без открытых портов обновление работает по pull-схеме через [scripts/auto-update.sh](scripts/auto-update.sh):
+Один коммит в `main` = один прогон проверок и одна сборка образа: workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) после успешного `verify` публикует образ в `ghcr.io/<owner>/<repo>:latest` (с кэшем слоёв и автоматическим прикреплением тега `v*`, если делать `git push origin main v1.x.y`). На домашнем сервере без открытых портов обновление работает по pull-схеме через [scripts/auto-update.sh](scripts/auto-update.sh):
 
 1. В `.env` задайте `OBOL_IMAGE=ghcr.io/avp-dev/obol:latest` (и `COMPOSE_PROFILES=https`, `OBOL_TRUST_PRIVATE_PROXY=true`, если используете Caddy). Для приватного репозитория один раз выполните `docker login ghcr.io`.
 2. Добавьте задание в `crontab -e`:
@@ -118,7 +118,7 @@ docker compose up -d --build
    */15 * * * * /path/to/obol/scripts/auto-update.sh >> /var/log/obol-update.log 2>&1
    ```
 
-Если новый образ не появился, скрипт тихо завершается без перезапуска. Если появился — останавливает контейнер (сброс SQLite WAL), сохраняет бэкап в `./backups/` (хранит 5 последних), запускает новый образ и ждёт `healthy`.
+Если новый образ не появился, скрипт тихо завершается без перезапуска. Если появился — останавливает контейнер (сброс SQLite WAL), сохраняет бэкап в `./backups/` (хранит 5 последних), запускает новый образ и ждёт `healthy`. После запуска новой версии сам Obol **автоматически редактирует одно и то же статус-сообщение** в Telegram (`v1.1.1 → v1.1.2`), используя бота, чат и топик из **Настройки → Система** — ничего дублировать в `.env` не нужно.
 
 ### Вариант 2: Локальный запуск для разработки
 

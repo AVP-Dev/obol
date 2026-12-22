@@ -92,6 +92,12 @@ func (t topicScopedAPI) SendMessage(ctx context.Context, chatID int64, text stri
 func (t topicScopedAPI) SendMessageInTopic(ctx context.Context, chatID, threadID int64, text string, replyMarkup any) error {
 	return t.base.SendMessageInTopic(ctx, chatID, threadID, text, replyMarkup)
 }
+func (t topicScopedAPI) SendMessageInTopicWithID(ctx context.Context, chatID, threadID int64, text string, replyMarkup any) (int64, error) {
+	return t.base.SendMessageInTopicWithID(ctx, chatID, threadID, text, replyMarkup)
+}
+func (t topicScopedAPI) EditMessageText(ctx context.Context, chatID, messageID int64, text string) error {
+	return t.base.EditMessageText(ctx, chatID, messageID, text)
+}
 func (t topicScopedAPI) SendDocumentInTopic(ctx context.Context, chatID, threadID int64, filename string, content []byte, caption string) (int64, error) {
 	return t.base.SendDocumentInTopic(ctx, chatID, threadID, filename, content, caption)
 }

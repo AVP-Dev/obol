@@ -3,6 +3,8 @@ set -euo pipefail
 
 # Pull-based background auto-updater for Obol on a private home server
 # (no inbound ports, no third-party container with docker.sock access).
+# Telegram update notifications are handled automatically by Obol itself on startup
+# using the bot token, chat ID, and topic ID configured in Settings -> System.
 #
 # Run via cron or systemd timer every 10-15 minutes:
 #   */15 * * * * /path/to/obol/scripts/auto-update.sh >> /var/log/obol-update.log 2>&1
@@ -35,7 +37,7 @@ if [ ! -f ".env" ]; then
   exit 1
 fi
 
-TARGET_IMAGE="$(grep -E '^OBOL_IMAGE=' .env | tail -n1 | cut -d= -f2- | tr -d "\"' \r" || true)"
+TARGET_IMAGE="$(grep -E '^OBOL_IMAGE=' .env | tail -n1 | cut -d= -f2- | sed "s/\r$//; s/^[\"']//; s/[\"']$//" | tr -d ' ' || true)"
 if [ -z "$TARGET_IMAGE" ]; then
   printf 'auto-update: OBOL_IMAGE is not set in .env; nothing to pull.\n' >&2
   exit 1

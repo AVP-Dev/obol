@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/avpdev/obol/internal/buildinfo"
 	"github.com/avpdev/obol/internal/orders"
 	"github.com/avpdev/obol/internal/settings"
 )
@@ -341,6 +343,7 @@ func (r *Runner) loop(ctx context.Context, token string) {
 	backupTicker := time.NewTicker(1 * time.Minute)
 	defer backupTicker.Stop()
 
+	_, _ = r.bot.CheckAndNotifyAppVersion(ctx, client, buildinfo.Current(), time.Now())
 	_, _ = r.bot.CheckAndNotifyDeadlines(ctx, client, time.Now())
 	_, _ = r.bot.CheckAndSendScheduledBackup(ctx, client, time.Now())
 	_, _ = r.bot.CheckAndNotifyAttendancePolls(ctx, client, time.Now())
@@ -384,4 +387,88 @@ func (r *Runner) loop(ctx context.Context, token string) {
 			}
 		}
 	}
+}
+
+type appUpdateNotifyState struct {
+	Version   string `json:"version"`
+	Commit    string `json:"commit"`
+	ChatID    int64  `json:"chat_id"`
+	ThreadID  int64  `json:"thread_id,omitempty"`
+	MessageID int64  `json:"message_id"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func formatVersionLabel(ver, commit string) string {
+	ver = strings.TrimSpace(ver)
+	commit = strings.TrimSpace(commit)
+	if ver != "" && commit != "" {
+		return fmt.Sprintf("%s (%s)", ver, commit)
+	}
+	if ver != "" {
+		return ver
+	}
+	return commit
+}
+
+// CheckAndNotifyAppVersion sends or edits a single replaceable Telegram status message
+// whenever Obol starts with a new build version/commit, using chat/topic configured in the UI.
+func (b *Bot) CheckAndNotifyAppVersion(ctx context.Context, api API, info buildinfo.Info, now time.Time) (bool, error) {
+	curVer := strings.TrimSpace(info.Version)
+	curCommit := strings.TrimSpace(info.Commit)
+	if (curVer == "" && curCommit == "") || (curVer == "dev" && curCommit == "local") {
+		return false, nil
+	}
+
+	chatID, threadID := b.ResolveBackupTarget(ctx)
+	if chatID == 0 {
+		return false, nil
+	}
+
+	var prev appUpdateNotifyState
+	if raw, err := b.settings.GetAppSetting(ctx, settings.KeyAppUpdateNotifyState, ""); err == nil && strings.TrimSpace(raw) != "" {
+		_ = json.Unmarshal([]byte(raw), &prev)
+	}
+
+	if prev.Version == curVer && prev.Commit == curCommit && prev.ChatID == chatID && prev.ThreadID == threadID {
+		return false, nil
+	}
+
+	curLabel := formatVersionLabel(curVer, curCommit)
+	prevLabel := formatVersionLabel(prev.Version, prev.Commit)
+	var text string
+	if prevLabel != "" && (prev.Version != curVer || prev.Commit != curCommit) {
+		text = fmt.Sprintf("✅ Obol обновлён\n%s → %s\nВремя: %s", prevLabel, curLabel, now.Format("02.01.2006 15:04 MST"))
+	} else {
+		text = fmt.Sprintf("✅ Obol запущен\nВерсия: %s\nВремя: %s", curLabel, now.Format("02.01.2006 15:04 MST"))
+	}
+
+	msgID := int64(0)
+	if prev.MessageID > 0 && prev.ChatID == chatID && prev.ThreadID == threadID {
+		err := api.EditMessageText(ctx, chatID, prev.MessageID, text)
+		if err == nil || strings.Contains(strings.ToLower(err.Error()), "message is not modified") {
+			msgID = prev.MessageID
+		}
+	}
+	if msgID == 0 {
+		var err error
+		msgID, err = api.SendMessageInTopicWithID(ctx, chatID, threadID, text, nil)
+		if err != nil {
+			return false, err
+		}
+	}
+
+	next := appUpdateNotifyState{
+		Version:   curVer,
+		Commit:    curCommit,
+		ChatID:    chatID,
+		ThreadID:  threadID,
+		MessageID: msgID,
+		UpdatedAt: now.UTC().Format(time.RFC3339),
+	}
+	if raw, err := json.Marshal(next); err == nil {
+		if err := b.settings.SetAppSetting(ctx, settings.KeyAppUpdateNotifyState, string(raw)); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
 }

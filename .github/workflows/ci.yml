@@ -3,11 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 jobs:
   verify:
+    concurrency:
+      group: verify-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +34,7 @@ jobs:
         run: ./scripts/verify-project.sh
 
   publish-image:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     needs: verify
     concurrency:
       group: ghcr-publish
@@ -44,6 +47,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - uses: docker/setup-buildx-action@v3
 
       - name: Compute image tags and build metadata
         id: meta
@@ -60,9 +65,10 @@ jobs:
             echo "tags<<EOF"
             echo "${IMAGE}:latest"
             echo "${IMAGE}:sha-${GITHUB_SHA::12}"
-            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-              echo "${IMAGE}:${GITHUB_REF_NAME}"
-            fi
+            # Attach any v* release tags already pointing at HEAD (e.g. git push origin main v1.2.0)
+            while IFS= read -r tag; do
+              [ -n "$tag" ] && echo "${IMAGE}:${tag}"
+            done < <(git tag --points-at HEAD 'v*')
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -77,6 +83,8 @@ jobs:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           build-args: |
             OBOL_VERSION=${{ steps.meta.outputs.version }}
             OBOL_COMMIT=${{ steps.meta.outputs.commit }}

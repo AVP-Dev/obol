@@ -19,6 +19,8 @@ type API interface {
 	GetUpdates(ctx context.Context, offset int64, timeoutSec int) ([]Update, error)
 	SendMessage(ctx context.Context, chatID int64, text string, replyMarkup any) error
 	SendMessageInTopic(ctx context.Context, chatID, threadID int64, text string, replyMarkup any) error
+	SendMessageInTopicWithID(ctx context.Context, chatID, threadID int64, text string, replyMarkup any) (int64, error)
+	EditMessageText(ctx context.Context, chatID, messageID int64, text string) error
 	SendDocumentInTopic(ctx context.Context, chatID, threadID int64, filename string, content []byte, caption string) (int64, error)
 	EditMessageMediaDocument(ctx context.Context, chatID, messageID int64, filename string, content []byte, caption string) (int64, error)
 	AnswerCallbackQuery(ctx context.Context, callbackID string, text string) error
@@ -175,6 +177,11 @@ func (c *HTTPClient) SendMessage(ctx context.Context, chatID int64, text string,
 }
 
 func (c *HTTPClient) SendMessageInTopic(ctx context.Context, chatID, threadID int64, text string, replyMarkup any) error {
+	_, err := c.SendMessageInTopicWithID(ctx, chatID, threadID, text, replyMarkup)
+	return err
+}
+
+func (c *HTTPClient) SendMessageInTopicWithID(ctx context.Context, chatID, threadID int64, text string, replyMarkup any) (int64, error) {
 	payload := map[string]any{
 		"chat_id": chatID,
 		"text":    text,
@@ -185,7 +192,20 @@ func (c *HTTPClient) SendMessageInTopic(ctx context.Context, chatID, threadID in
 	if replyMarkup != nil {
 		payload["reply_markup"] = replyMarkup
 	}
-	return c.do(ctx, "sendMessage", payload, nil)
+	var msg Message
+	if err := c.do(ctx, "sendMessage", payload, &msg); err != nil {
+		return 0, err
+	}
+	return msg.MessageID, nil
+}
+
+func (c *HTTPClient) EditMessageText(ctx context.Context, chatID, messageID int64, text string) error {
+	payload := map[string]any{
+		"chat_id":    chatID,
+		"message_id": messageID,
+		"text":       text,
+	}
+	return c.do(ctx, "editMessageText", payload, nil)
 }
 
 func (c *HTTPClient) doMultipart(ctx context.Context, method string, contentType string, body []byte, out any) error {
