@@ -283,7 +283,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
               type="button"
               onClick={() => openDayModal(day)}
               title={`${day.date}${isToday ? ' (Сегодня)' : ''}${dayWorks.length > 0 ? ` · работ: ${dayWorks.length}` : ''}${eventsTooltip ? ` · ${eventsTooltip}` : ''}`}
-              className={`min-h-12 min-w-0 overflow-hidden rounded border p-xs flex flex-col items-stretch justify-between gap-xs text-left transition-colors hover:border-light-primary/60 dark:hover:border-dark-primary/60 ${
+              className={`min-h-12 min-w-0 overflow-hidden rounded border p-xs flex flex-col items-center md:items-stretch justify-center md:justify-between gap-1 md:gap-xs text-center md:text-left transition-colors hover:border-light-primary/60 dark:hover:border-dark-primary/60 ${
                 isBeforeStart ? 'opacity-45 ' : ''
               }${
                 isToday ? 'ring-2 ring-light-primary dark:ring-dark-primary ring-offset-1 ' : ''
@@ -296,13 +296,13 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                     : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low')
               }`}
             >
-              <div className="flex items-center justify-between gap-xs min-w-0">
+              <div className="flex w-full items-center justify-center md:justify-between gap-xs min-w-0">
                 <span
-                  className={`font-mono text-mono-sm tabular-nums inline-flex items-center justify-center shrink-0 ${
+                  className={`font-mono text-mono-sm tabular-nums inline-flex items-center justify-center shrink-0 w-6 h-6 ${
                     isToday
-                      ? 'w-6 h-6 rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-semibold'
+                      ? 'rounded-full bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-semibold'
                       : isWeekdayHoliday
-                        ? 'w-6 h-6 rounded-full border border-light-error dark:border-dark-error text-light-error dark:text-dark-error font-medium'
+                        ? 'rounded-full border border-light-error dark:border-dark-error text-light-error dark:text-dark-error font-medium'
                         : !status && (isWeekend || isHoliday)
                           ? 'text-light-error dark:text-dark-error font-medium'
                           : ''
@@ -310,7 +310,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                 >
                   {dayNum}
                 </span>
-                <div className="flex items-center gap-0.5 shrink-0">
+                <div className="hidden md:flex items-center gap-0.5 shrink-0">
                   {dayWorks.length > 0 && (
                     <span
                       className="inline-flex items-center gap-0.5 px-1 rounded-sm bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container font-mono text-[10px] leading-tight"
@@ -330,16 +330,25 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                 </div>
               </div>
 
+              <div className="flex md:hidden items-center justify-center gap-1 h-1.5" aria-hidden="true">
+                {dayWorks.length > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-light-secondary dark:bg-dark-secondary" />
+                )}
+                {eventCount > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-light-tertiary dark:bg-dark-tertiary" />
+                )}
+              </div>
+
               {status ? (
-                <span className="font-label text-label-sm truncate">{ATTENDANCE_STATUS_LABELS[status] || status}</span>
+                <span className="hidden md:block max-w-full font-label text-label-sm truncate">{ATTENDANCE_STATUS_LABELS[status] || status}</span>
               ) : isBeforeStart ? (
-                <span className="font-label text-label-sm truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">До старта</span>
+                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">До старта</span>
               ) : isWeekdayHoliday ? (
-                <span className="font-label text-label-sm truncate text-light-error dark:text-dark-error">Праздник</span>
+                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-error dark:text-dark-error">Праздник</span>
               ) : day.calendar_kind === 2 ? (
-                <span className="font-label text-label-sm truncate text-light-tertiary dark:text-dark-tertiary">Сокращ.</span>
+                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-tertiary dark:text-dark-tertiary">Сокращ.</span>
               ) : isWeekend && !day.scheduled ? (
-                <span className="font-label text-label-sm truncate text-light-error/80 dark:text-dark-error/80">Вых.</span>
+                <span className="hidden md:block max-w-full font-label text-label-sm truncate text-light-error/80 dark:text-dark-error/80">Вых.</span>
               ) : null}
             </button>
           );
