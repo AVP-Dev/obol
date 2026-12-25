@@ -116,13 +116,21 @@ type Service struct {
 	db       *sql.DB
 	profiles *profiles.Service
 
-	httpClient *http.Client
-	calMu      sync.Mutex
-	calFailAt  map[string]time.Time
+	httpClient      *http.Client
+	calMu           sync.Mutex
+	calFailAt       map[string]time.Time
+	calGlobalFailAt time.Time
+	calInFlight     map[string]bool
+	calWG           sync.WaitGroup
 }
 
 func NewService(db *sql.DB, profilesSvc *profiles.Service) *Service {
-	return &Service{db: db, profiles: profilesSvc, calFailAt: map[string]time.Time{}}
+	return &Service{
+		db:          db,
+		profiles:    profilesSvc,
+		calFailAt:   map[string]time.Time{},
+		calInFlight: map[string]bool{},
+	}
 }
 
 func (s *Service) IsMonthClosed(ctx context.Context, userID, profileID int64, yearMonth string) (bool, error) {

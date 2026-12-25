@@ -204,13 +204,74 @@ func (s *Server) handleTelegramBackupNow(w http.ResponseWriter, r *http.Request,
 
 func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request, user *auth.User) {
 	q := r.URL.Query()
-	data, filename, err := s.settings.ExportCSV(r.Context(), user.ID, q.Get("month"), parseQueryInt64Opt(r, "profile_id"))
+	var (
+		data     []byte
+		filename string
+		err      error
+	)
+	if q.Get("from") != "" || q.Get("to") != "" {
+		data, filename, err = s.settings.ExportCSVRange(r.Context(), user.ID, q.Get("from"), q.Get("to"), q.Get("month"), parseQueryInt64Opt(r, "profile_id"))
+	} else {
+		data, filename, err = s.settings.ExportCSV(r.Context(), user.ID, q.Get("month"), parseQueryInt64Opt(r, "profile_id"))
+	}
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleExportReport(w http.ResponseWriter, r *http.Request, user *auth.User) {
+	q := r.URL.Query()
+	format := strings.ToLower(strings.TrimSpace(q.Get("format")))
+	if format == "" {
+		format = "html"
+	}
+	showMoney := true
+	if v := strings.ToLower(strings.TrimSpace(q.Get("show_money"))); v == "false" || v == "0" {
+		showMoney = false
+	}
+	filter := settings.WorksExportFilter{
+		FromDate:  q.Get("from"),
+		ToDate:    q.Get("to"),
+		Month:     q.Get("month"),
+		ProfileID: parseQueryInt64Opt(r, "profile_id"),
+		ShowMoney: showMoney,
+	}
+
+	var (
+		data        []byte
+		filename    string
+		contentType string
+		err         error
+	)
+	switch format {
+	case "html":
+		data, filename, err = s.settings.ExportReportHTML(r.Context(), user.ID, filter)
+		contentType = "text/html; charset=utf-8"
+		// Report is strictly static; disallow scripts even when opened inline in a browser.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+	case "text", "txt":
+		data, filename, err = s.settings.ExportReportText(r.Context(), user.ID, filter)
+		contentType = "text/plain; charset=utf-8"
+	default:
+		writeError(w, model.NewValidationError("неподдерживаемый формат выгрузки (допустимо: html, text)"))
+		return
+	}
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	disposition := "attachment"
+	if q.Get("inline") == "true" || q.Get("inline") == "1" {
+		disposition = "inline"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", disposition+`; filename="`+filename+`"`)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }

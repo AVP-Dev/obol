@@ -1,9 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, AttendanceCalendar as CalendarData, DayEvent, Profile, WorkEntry } from '../api/client';
 type CalendarDay = CalendarData['days'][number];
 import { useApp } from '../context/AppContext';
 import { currentMonthISO, formatDateRU, formatMoney, formatMonthLabel, formatQty, shiftMonth, todayISO } from '../utils/format';
 import { Modal } from './Modal';
+
+type CachedMonthView = {
+  cal: CalendarData;
+  entriesByDate: Record<string, WorkEntry[]>;
+};
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'sick', label: 'Больничный' },
@@ -51,6 +56,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
 
   const [data, setData] = useState<CalendarData | null>(null);
   const [entriesByDate, setEntriesByDate] = useState<Record<string, WorkEntry[]>>({});
+  const [loading, setLoading] = useState(false);
   const [dayModal, setDayModal] = useState<CalendarDay | null>(null);
   const [modalStatus, setModalStatus] = useState('');
   const [modalLegacyNote, setModalLegacyNote] = useState('');
@@ -61,28 +67,77 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
   const [busy, setBusy] = useState(false);
   const [eventBusy, setEventBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setError('');
+  const cacheRef = useRef<Map<string, CachedMonthView>>(new Map());
+  const cacheVersionRef = useRef(dataVersion);
+  const requestIdRef = useRef(0);
+  const retriedFallbackRef = useRef<Set<string>>(new Set());
+
+  const load = useCallback(async (opts?: { force?: boolean; silent?: boolean }) => {
+    if (cacheVersionRef.current !== dataVersion) {
+      cacheRef.current.clear();
+      cacheVersionRef.current = dataVersion;
+    }
+    const cacheKey = `${profileId}:${month}`;
+    const cached = !opts?.force ? cacheRef.current.get(cacheKey) : undefined;
+    if (cached && !opts?.silent) {
+      setData(cached.cal);
+      setEntriesByDate(cached.entriesByDate);
+      setLoading(false);
+      setError('');
+      return;
+    }
+
+    const reqId = ++requestIdRef.current;
+    if (!opts?.silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [cal, hist] = await Promise.all([
         api.getAttendanceCalendar(month, profileId),
-        api.listWorkEntries({ month, profile_id: String(profileId) }).catch(() => null),
+        opts?.silent
+          ? Promise.resolve(null)
+          : api.listWorkEntries({ month, profile_id: String(profileId) }).catch(() => null),
       ]);
-      setData(cal);
-      const map: Record<string, WorkEntry[]> = {};
-      for (const e of hist?.entries ?? []) {
-        if (!map[e.work_date]) map[e.work_date] = [];
-        map[e.work_date].push(e);
+      if (reqId !== requestIdRef.current) return;
+      const prev = cacheRef.current.get(cacheKey);
+      let map: Record<string, WorkEntry[]> = prev?.entriesByDate ?? {};
+      if (!opts?.silent) {
+        map = {};
+        for (const e of hist?.entries ?? []) {
+          if (!map[e.work_date]) map[e.work_date] = [];
+          map[e.work_date].push(e);
+        }
       }
+      cacheRef.current.set(cacheKey, { cal, entriesByDate: map });
+      setData(cal);
       setEntriesByDate(map);
     } catch (e) {
+      if (reqId !== requestIdRef.current || opts?.silent) return;
       setError(e instanceof Error ? e.message : 'Ошибка загрузки календаря');
+    } finally {
+      if (reqId === requestIdRef.current && !opts?.silent) {
+        setLoading(false);
+      }
     }
   }, [month, profileId, dataVersion]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // One quiet re-check after a cold offline-fallback response so cached upstream holidays appear automatically.
+  useEffect(() => {
+    if (!data || data.year_month !== month || data.profile_id !== profileId) return;
+    if (data.calendar_source !== 'fallback' || (data.calendar_country || 'by').toLowerCase() === 'off') return;
+    const retryKey = `${data.calendar_country || 'by'}:${month}`;
+    if (retriedFallbackRef.current.has(retryKey)) return;
+    retriedFallbackRef.current.add(retryKey);
+    const timer = window.setTimeout(() => {
+      void load({ force: true, silent: true });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [data, month, profileId, load]);
 
   const openDayModal = (day: CalendarDay) => {
     const rawNote = (day.note || '').trim();
@@ -113,7 +168,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
       });
       setModalEvents((prev) => [...prev, created]);
       setNewEventTitle('');
-      await load();
+      await load({ force: true });
       bumpDataVersion();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Ошибка добавления события');
@@ -129,7 +184,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
     try {
       await api.deleteDayEvent(eventId);
       setModalEvents((prev) => prev.filter((ev) => ev.id !== eventId));
-      await load();
+      await load({ force: true });
       bumpDataVersion();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Ошибка удаления события');
@@ -151,7 +206,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
         note: modalLegacyNote.trim(),
       });
       setDayModal(null);
-      await load();
+      await load({ force: true });
       bumpDataVersion();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Ошибка сохранения дня');
@@ -182,6 +237,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
           ? 'По вашему графику недели'
           : '';
 
+  const isStaleMonth = data.year_month !== month || data.profile_id !== profileId;
   const leadingBlanks = data.days.length ? (data.days[0].weekday - 1) : 0;
 
   return (
@@ -222,17 +278,24 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
             <span className="px-sm py-0.5 rounded-sm bg-light-surface-container-high dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {profile.name}
             </span>
+            {(loading || isStaleMonth) && (
+              <span className="px-sm py-0.5 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Загрузка…
+              </span>
+            )}
           </div>
           <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Рабочие дни считаются автоматически — отмечайте только отклонения. {sourceLabel}
+            Рабочие дни считаются автоматически — отмечайте только отклонения. {isStaleMonth ? '' : sourceLabel}
           </p>
         </div>
 
         {hasSalaryCalendar && (
-          <div className="flex flex-col items-start md:items-end gap-xs">
-            <span className="font-mono text-mono-lg tabular-nums">{formatMoney(data.effective_amount, currency)}</span>
+          <div className={`flex flex-col items-start md:items-end gap-xs transition-opacity ${isStaleMonth ? 'opacity-40' : ''}`}>
+            <span className="font-mono text-mono-lg tabular-nums">
+              {isStaleMonth ? '—' : formatMoney(data.effective_amount, currency)}
+            </span>
             <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              На сегодня: {data.paid_days} из {data.norm_days} раб. дней
+              {isStaleMonth ? 'Обновление расчёта…' : `На сегодня: ${data.paid_days} из ${data.norm_days} раб. дней`}
             </span>
           </div>
         )}
@@ -248,7 +311,12 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
         Нажмите на любой день, чтобы посмотреть выполненные работы, добавить заметку или отметить отклонение по графику.
       </span>
 
-      <div className="grid grid-cols-7 auto-rows-fr gap-xs" role="grid" aria-label="Дни месяца">
+      <div
+        className={`grid grid-cols-7 auto-rows-fr gap-xs transition-opacity ${isStaleMonth ? 'opacity-45 pointer-events-none' : ''}`}
+        role="grid"
+        aria-label="Дни месяца"
+        aria-busy={loading || isStaleMonth}
+      >
         {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d, idx) => (
           <div
             key={d}

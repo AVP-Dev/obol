@@ -33,7 +33,9 @@ func newCalendarTestService(t *testing.T) (*Service, *profiles.Service, int64, c
 	}
 	userID, _ := res.LastInsertId()
 	psvc := profiles.NewService(conn)
-	return NewService(conn, psvc), psvc, userID, context.Background()
+	svc := NewService(conn, psvc)
+	t.Cleanup(func() { svc.calWG.Wait() })
+	return svc, psvc, userID, context.Background()
 }
 
 func makeSalaryProfile(t *testing.T, ctx context.Context, psvc *profiles.Service, svc *Service, userID int64, mutate func(*profiles.PaymentRules), base float64) *profiles.Profile {
@@ -266,11 +268,19 @@ func TestCalendarCountryPrecedenceAndCacheIsolation(t *testing.T) {
 		pr.UseProductionCalendar = true
 	}, 2000)
 
-	// Default -> "by"
+	// Default -> "by": first call returns immediate fallback and populates cache in background.
 	t.Setenv("OBOL_CALENDAR_COUNTRY", "")
 	calBY, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
 	if err != nil {
 		t.Fatalf("GetMonthCalendar default by: %v", err)
+	}
+	if calBY.CalendarCountry != "by" || calBY.CalendarSource != "fallback" {
+		t.Fatalf("expected immediate fallback for cold cache, got country=%q source=%q", calBY.CalendarCountry, calBY.CalendarSource)
+	}
+	svc.calWG.Wait()
+	calBY, err = svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar cached by: %v", err)
 	}
 	if calBY.CalendarCountry != "by" || calBY.CalendarSource != "isdayoff" || calBY.Days[0].CalendarKind != 0 {
 		t.Fatalf("unexpected by calendar: country=%q source=%q day1=%d", calBY.CalendarCountry, calBY.CalendarSource, calBY.Days[0].CalendarKind)
@@ -282,7 +292,15 @@ func TestCalendarCountryPrecedenceAndCacheIsolation(t *testing.T) {
 	}
 	calRU, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
 	if err != nil {
-		t.Fatalf("GetMonthCalendar settings ru: %v", err)
+		t.Fatalf("GetMonthCalendar settings ru (cold): %v", err)
+	}
+	if calRU.CalendarCountry != "ru" || calRU.CalendarSource != "fallback" {
+		t.Fatalf("expected immediate fallback for uncached ru, got country=%q source=%q", calRU.CalendarCountry, calRU.CalendarSource)
+	}
+	svc.calWG.Wait()
+	calRU, err = svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-01")
+	if err != nil {
+		t.Fatalf("GetMonthCalendar settings ru (cached): %v", err)
 	}
 	if calRU.CalendarCountry != "ru" || calRU.CalendarSource != "isdayoff" || calRU.Days[0].CalendarKind != 1 {
 		t.Fatalf("unexpected ru calendar: country=%q source=%q day1=%d", calRU.CalendarCountry, calRU.CalendarSource, calRU.Days[0].CalendarKind)
@@ -295,11 +313,45 @@ func TestCalendarCountryPrecedenceAndCacheIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMonthCalendar env off: %v", err)
 	}
+	svc.calWG.Wait()
 	if calOff.CalendarCountry != "off" || calOff.CalendarSource != "off" {
 		t.Fatalf("expected off calendar, got country=%q source=%q", calOff.CalendarCountry, calOff.CalendarSource)
 	}
 	if len(seenCC) != prevCalls {
 		t.Fatalf("expected no upstream fetch when country=off, got %d extra calls", len(seenCC)-prevCalls)
+	}
+}
+
+func TestCalendarNeverBlocksOnSlowUpstream(t *testing.T) {
+	svc, psvc, userID, ctx := newCalendarTestService(t)
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	svc.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		select {
+		case <-done:
+			return nil, errors.New("cancelled")
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(1500 * time.Millisecond):
+			return nil, errors.New("slow")
+		}
+	})}
+	prof := makeSalaryProfile(t, ctx, psvc, svc, userID, func(pr *profiles.PaymentRules) {
+		pr.UseAttendanceCalendar = true
+		pr.UseProductionCalendar = true
+	}, 2000)
+
+	start := time.Now()
+	cal, err := svc.GetMonthCalendar(ctx, userID, prof.ID, "2026-12")
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("calendar: %v", err)
+	}
+	if cal.CalendarSource != "fallback" {
+		t.Fatalf("source = %q, want fallback", cal.CalendarSource)
+	}
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("GetMonthCalendar blocked on slow upstream: %v", elapsed)
 	}
 }
 

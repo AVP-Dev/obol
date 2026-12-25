@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/settings/telegram/backup-now", s.requireAuth(s.handleTelegramBackupNow))
 	mux.HandleFunc("DELETE /api/settings/telegram/link", s.requireAuth(s.handleUnlinkTelegram))
 	mux.HandleFunc("GET /api/export/csv", s.requireAuth(s.handleExportCSV))
+	mux.HandleFunc("GET /api/export/report", s.requireAuth(s.handleExportReport))
 	mux.HandleFunc("GET /api/backup/sqlite", s.requireAuth(s.handleBackupSQLite))
 	mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleListBackups))
 	mux.HandleFunc("POST /api/backups/run", s.requireAuth(s.handleRunBackup))

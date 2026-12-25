@@ -438,6 +438,27 @@ func TestFinancialFormulaCalendarBoundsAndBackup(t *testing.T) {
 		t.Fatalf("unexpected CSV export: status=%d body=%s", resp.StatusCode, string(raw))
 	}
 
+	// Verify range CSV export and mobile-friendly HTML/text report endpoints.
+	resp, raw = doReq(t, client, http.MethodGet, env.ts.URL+"/api/export/csv?from=2026-12-01&to=2026-12-31", nil, cookies)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "2026-12-01") {
+		t.Fatalf("unexpected range CSV export: status=%d body=%s", resp.StatusCode, string(raw))
+	}
+	resp, raw = doReq(t, client, http.MethodGet, env.ts.URL+"/api/export/report?from=2026-12-01&to=2026-12-31&format=html&inline=true", nil, cookies)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("unexpected HTML report export: status=%d ct=%q csp=%q", resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Security-Policy"))
+	}
+	if !strings.Contains(string(raw), "01.12.2026") {
+		t.Fatalf("HTML report missing expected date: %s", string(raw))
+	}
+	resp, raw = doReq(t, client, http.MethodGet, env.ts.URL+"/api/export/report?from=2026-12-01&to=2026-12-31&format=text&show_money=false", nil, cookies)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/plain") || !strings.Contains(string(raw), "01.12.2026") {
+		t.Fatalf("unexpected text report export: status=%d ct=%q body=%s", resp.StatusCode, resp.Header.Get("Content-Type"), string(raw))
+	}
+	resp, _ = doReq(t, client, http.MethodGet, env.ts.URL+"/api/export/report?from=2026-12-01&to=2026-12-31&format=exe", nil, cookies)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid report format, got %d", resp.StatusCode)
+	}
+
 	// Verify SQLite hot backup returns valid SQLite header and queryable DB.
 	resp, raw = doReq(t, client, http.MethodGet, env.ts.URL+"/api/backup/sqlite", nil, cookies)
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(string(raw), "SQLite format 3") {

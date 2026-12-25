@@ -109,20 +109,22 @@ export const PeriodStatsChart: React.FC<PeriodStatsChartProps> = ({
         </div>
 
         {/* Period Totals Strip */}
-        <div className="flex flex-wrap items-center gap-x-md gap-y-xs px-md py-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm tabular-nums">
-          <span>
-            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Итого: </span>
-            <strong>{formatMoney(stats.total, currency)}</strong>
-          </span>
-          <span className="text-light-outline-variant dark:text-dark-outline-variant" aria-hidden="true">·</span>
-          <span>
-            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">В среднем: </span>
-            {formatMoney(stats.avg_monthly, currency)}/мес
-          </span>
-          <span className="text-light-outline-variant dark:text-dark-outline-variant" aria-hidden="true">·</span>
-          <span className="text-light-secondary dark:text-dark-secondary">{formatMoney(stats.works, currency)}</span>
-          <span className="text-light-primary dark:text-dark-primary">{formatMoney(stats.salary, currency)}</span>
-          <span className="text-light-tertiary dark:text-dark-tertiary">{formatMoney(stats.accruals, currency)}</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-md gap-y-xs px-md py-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-md gap-y-xs">
+            <span className="whitespace-nowrap">
+              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Итого: </span>
+              <strong>{formatMoney(stats.total, currency)}</strong>
+            </span>
+            <span className="whitespace-nowrap">
+              <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">В среднем: </span>
+              {formatMoney(stats.avg_monthly, currency)}/мес
+            </span>
+          </div>
+          <div className="flex items-center gap-sm whitespace-nowrap">
+            <span className="text-light-secondary dark:text-dark-secondary" title="Работы">{formatMoney(stats.works, currency)}</span>
+            <span className="text-light-primary dark:text-dark-primary" title="Оклад">{formatMoney(stats.salary, currency)}</span>
+            <span className="text-light-tertiary dark:text-dark-tertiary" title="Начисления">{formatMoney(stats.accruals, currency)}</span>
+          </div>
         </div>
         {mixedCurrencies && (
           <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">

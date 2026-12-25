@@ -134,6 +134,20 @@ export function shiftMonth(yearMonth: string, delta: number): string {
   return `${y}-${m}`;
 }
 
+export function monthDateRange(yearMonth: string): { from: string; to: string } {
+  const [yStr, mStr] = yearMonth.split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  if (!y || !m || m < 1 || m > 12) {
+    return { from: `${yearMonth}-01`, to: `${yearMonth}-31` };
+  }
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    from: `${y}-${String(m).padStart(2, '0')}-01`,
+    to: `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
 export function todayISO(): string {
   const now = new Date();
   const y = now.getFullYear();

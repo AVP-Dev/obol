@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, Order, WorkEntry, WorkHistoryResponse, WorkType } from '../api/client';
 import { Modal } from '../components/Modal';
 import { ThemeTabs } from '../components/ThemeTabs';
+import { WorksExportModal } from '../components/WorksExportModal';
 import { useApp } from '../context/AppContext';
 import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import { formatDateRU, formatMoney, formatMonthPeriod, formatQty, shiftMonth } from '../utils/format';
@@ -26,6 +27,7 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
   const [loading, setLoading] = useState(true);
   const showLoading = useDelayedLoading(loading && !history);
   const [error, setError] = useState('');
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Edit modal
   const [editing, setEditing] = useState<WorkEntry | null>(null);
@@ -140,10 +142,6 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
     }
   };
 
-  const exportUrl = `/api/export/csv?month=${encodeURIComponent(selectedMonth)}${
-    selectedProfileId !== 'all' ? `&profile_id=${encodeURIComponent(selectedProfileId)}` : ''
-  }`;
-
   const [y, m] = selectedMonth.split('-').map(Number);
   const lastDay = y && m ? new Date(y, m, 0).getDate() : 31;
   const periodText = formatMonthPeriod(`${selectedMonth}-01`, `${selectedMonth}-${String(lastDay).padStart(2, '0')}`);
@@ -171,13 +169,6 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
           <div className="hidden md:block">
             <ThemeTabs />
           </div>
-          <a
-            href={exportUrl}
-            className="inline-flex items-center gap-xs h-9 px-md rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low font-label text-label-sm text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
-          >
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
-            <span>Экспорт CSV</span>
-          </a>
         </div>
       </header>
       )}
@@ -247,6 +238,15 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 ))}
               </select>
             )}
+
+            <button
+              type="button"
+              onClick={() => setExportOpen(true)}
+              className="inline-flex items-center gap-xs h-9 px-md rounded border border-light-primary/40 dark:border-dark-primary/40 bg-light-primary/10 dark:bg-dark-primary/10 font-label text-label-sm text-light-primary dark:text-dark-primary hover:bg-light-primary/15 dark:hover:bg-dark-primary/15 transition-colors"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+              <span>Выгрузка</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-lg">
@@ -496,6 +496,14 @@ export const WorkHistoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
           </form>
         )}
       </Modal>
+
+      <WorksExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        defaultMonth={selectedMonth}
+        defaultProfileId={selectedProfileId}
+        profiles={profiles}
+      />
     </>
   );
 };

@@ -5,10 +5,10 @@
 ---
 
 ###### Last updated
-Date: 2026-12-22 (Status: Verified — `v1.3.0` released and pushed to `AVP-Dev/obol` `main`)
+Date: 2026-12-25 (Status: Verified — `v1.4.0` ready for commit, push, tag, and release on `AVP-Dev/obol` `main`)
 
 **Current release & tags:**
-- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → `v1.2.0` (`bd8c27a`) → **`v1.3.0`**
+- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → `v1.2.0` (`bd8c27a`) → `v1.3.0` (`e8127bd`) → **`v1.4.0`**
 
 **Key results:**
 1. **Entrypoint, Domain & Security Fixes:**
@@ -38,7 +38,13 @@ Date: 2026-12-22 (Status: Verified — `v1.3.0` released and pushed to `AVP-Dev/
    - Added server-computed `cashflow` on `GET /api/analytics/dashboard` fixing confirmed-final double-counting across multiple profiles, showing the next-month payout date, and surfacing previous-month payouts received/expected inside the selected month.
    - Replaced the month comparison dropdown with `PeriodStatsChart.tsx` (`from_month`/`to_month`, quick presets `3 мес` / `6 мес` / `12 мес` / `Год`, period totals, average/month, clickable stacked bars).
    - Added edit-modal banner and `+ Записать работу` shortcut for completed/cancelled orders in `OrdersPage.tsx`.
-7. **Verification:**
+7. **Instant Calendar & Mobile-Friendly Works Export (`v1.4.0`):**
+   - Converted `isdayoff.ru` fetching in `backend/internal/accruals/calendar.go` to non-blocking background refresh with in-flight deduplication, global failure backoff (`2m`), country-switch guard, and single-transaction SQLite cache writes (cold months respond in ~2–3 ms).
+   - Added client-side month cache, stale-request guard, dimmed loading state (no stale days/salary under new month header), and one-shot quiet fallback upgrade in `frontend/src/components/AttendanceCalendar.tsx`.
+   - Added range-based works export (`backend/internal/settings/export.go`, `GET /api/export/report`, `from`/`to` on `GET /api/export/csv`) producing standalone responsive HTML reports (strict CSP, XSS-escaped, print-to-PDF ready), plain text chat summaries, and CSV.
+   - Added `frontend/src/components/WorksExportModal.tsx` and made `Выгрузка` always visible in `WorkHistoryPage.tsx` (both standalone and embedded in `TimesheetPage`), defaulting to the 1st and last day of the active month with native Web Share API support.
+   - Grouped breakdown amounts cleanly in `frontend/src/components/PeriodStatsChart.tsx` to avoid orphan line wrapping at `1440px`.
+8. **Verification:**
    - `./scripts/verify-project.sh`: `passed: 6 required check(s), 0 warning(s)` (Go `vet`, `build`, `test -race`, TS `typecheck`, Vite `build`, `security-scan: clean`).
 
 **Work in progress:**

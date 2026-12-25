@@ -259,6 +259,7 @@ func (s *Service) InvalidateCalendarCache() {
 	s.calMu.Lock()
 	defer s.calMu.Unlock()
 	s.calFailAt = map[string]time.Time{}
+	s.calGlobalFailAt = time.Time{}
 }
 
 // --- isdayoff.ru fetch + SQLite cache ---
@@ -349,9 +350,9 @@ func (s *Service) cachedCalendarKinds(ctx context.Context, ym, country string) (
 	return out, len(out) >= daysInMonth(t.Year(), t.Month())
 }
 
-// productionKinds returns day kinds for a month. With fetch=true (calendar
-// view) it tries isdayoff.ru once and caches; salary calculation (fetch=false)
-// only uses cache or the offline fallback, never network.
+// productionKinds returns day kinds immediately from SQLite cache or offline fallback.
+// When fetch=true (calendar view) and cache is cold, it schedules a single deduplicated
+// background fetch to isdayoff.ru so opening or switching months never blocks on the network.
 func (s *Service) productionKinds(ctx context.Context, ym, country string, fetch bool) (map[string]int, string) {
 	if country == "off" {
 		return map[string]int{}, "off"
@@ -363,47 +364,105 @@ func (s *Service) productionKinds(ctx context.Context, ym, country string, fetch
 	if kinds, full := s.cachedCalendarKinds(ctx, ym, country); full {
 		return kinds, "isdayoff"
 	}
-	failKey := country + ":" + ym
-	if fetch && !s.calendarFetchCoolingDown(failKey) {
-		fetchCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		kinds, ferr := s.fetchIsDayOff(fetchCtx, t.Year(), int(t.Month()), country)
-		cancel()
-		if ferr == nil {
-			src := calendarCacheSource(country)
-			for date, kind := range kinds {
-				_, _ = s.db.ExecContext(ctx, `
-					INSERT INTO production_calendar_cache (year_month, day_date, kind, source)
-					VALUES (?, ?, ?, ?)
-					ON CONFLICT(year_month, day_date) DO UPDATE SET kind = excluded.kind, source = excluded.source, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-				`, ym, date, kind, src)
-			}
-			return kinds, "isdayoff"
-		}
-		s.markCalendarFetchFailed(failKey)
-	}
-	if kinds, full := s.cachedCalendarKinds(ctx, ym, country); full {
-		return kinds, "isdayoff"
+	if fetch {
+		s.scheduleCalendarFetch(t.Year(), int(t.Month()), ym, country)
 	}
 	return productionCalendarFallback(t.Year(), t.Month(), country), "fallback"
 }
 
-func (s *Service) calendarFetchCoolingDown(ym string) bool {
+func (s *Service) scheduleCalendarFetch(year, month int, ym, country string) {
+	failKey := country + ":" + ym
 	s.calMu.Lock()
-	defer s.calMu.Unlock()
-	if s.calFailAt == nil {
-		return false
+	if s.calInFlight == nil {
+		s.calInFlight = map[string]bool{}
 	}
-	at, ok := s.calFailAt[ym]
-	return ok && time.Since(at) < time.Hour
+	if s.calInFlight[failKey] {
+		s.calMu.Unlock()
+		return
+	}
+	if s.calFailAt != nil {
+		if at, ok := s.calFailAt[failKey]; ok && time.Since(at) < time.Hour {
+			s.calMu.Unlock()
+			return
+		}
+	}
+	if !s.calGlobalFailAt.IsZero() && time.Since(s.calGlobalFailAt) < 2*time.Minute {
+		s.calMu.Unlock()
+		return
+	}
+	s.calInFlight[failKey] = true
+	s.calWG.Add(1)
+	s.calMu.Unlock()
+
+	go func() {
+		defer func() {
+			s.calMu.Lock()
+			delete(s.calInFlight, failKey)
+			s.calMu.Unlock()
+			s.calWG.Done()
+		}()
+
+		fetchCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		kinds, ferr := s.fetchIsDayOff(fetchCtx, year, month, country)
+		cancel()
+		if ferr != nil {
+			s.markCalendarFetchFailed(failKey, true)
+			return
+		}
+
+		// Skip writing if the user switched calendar country while fetch was in flight.
+		dbCtx, dbCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer dbCancel()
+		if curCountry := s.resolveCalendarCountry(dbCtx); curCountry != country {
+			return
+		}
+		if err := s.saveCalendarKinds(dbCtx, ym, country, kinds); err != nil {
+			return
+		}
+		s.calMu.Lock()
+		s.calGlobalFailAt = time.Time{}
+		if s.calFailAt != nil {
+			delete(s.calFailAt, failKey)
+		}
+		s.calMu.Unlock()
+	}()
 }
 
-func (s *Service) markCalendarFetchFailed(ym string) {
+func (s *Service) saveCalendarKinds(ctx context.Context, ym, country string, kinds map[string]int) error {
+	src := calendarCacheSource(country)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO production_calendar_cache (year_month, day_date, kind, source)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(year_month, day_date) DO UPDATE SET kind = excluded.kind, source = excluded.source, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for date, kind := range kinds {
+		if _, err := stmt.ExecContext(ctx, ym, date, kind, src); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Service) markCalendarFetchFailed(failKey string, global bool) {
 	s.calMu.Lock()
 	defer s.calMu.Unlock()
 	if s.calFailAt == nil {
 		s.calFailAt = map[string]time.Time{}
 	}
-	s.calFailAt[ym] = time.Now()
+	now := time.Now()
+	s.calFailAt[failKey] = now
+	if global {
+		s.calGlobalFailAt = now
+	}
 }
 
 // --- Month computation ---
