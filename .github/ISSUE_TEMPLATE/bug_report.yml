@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: Obol version / commit
-      description: Visible in Settings → System footer or `/api/health` (e.g. `v1.4.0` or commit SHA).
-      placeholder: "v1.4.0"
+      description: Visible in Settings → System footer or `/api/health` (e.g. `v1.4.1` or commit SHA).
+      placeholder: "v1.4.1"
     validations:
       required: true
 

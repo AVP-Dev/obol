@@ -83,6 +83,19 @@ export function formatMonthShort(yearMonth: string): string {
   return RU_MONTHS_SHORT[m - 1];
 }
 
+export function formatCompactPeriod(fromYM: string, toYM: string): string {
+  const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  const [fy, fm] = fromYM.split('-');
+  const [ty, tm] = toYM.split('-');
+  const fLabel = cap(formatMonthShort(fromYM));
+  const tLabel = cap(formatMonthShort(toYM));
+  if (!fy || !fm || !ty || !tm) return `${fromYM} – ${toYM}`;
+  const tYearShort = ty.slice(-2);
+  if (fromYM === toYM) return `${tLabel} ${tYearShort}`;
+  if (fy === ty) return `${fLabel} – ${tLabel} ${tYearShort}`;
+  return `${fLabel} ${fy.slice(-2)} – ${tLabel} ${tYearShort}`;
+}
+
 export function formatMonthPeriod(startDate: string, endDate: string): string {
   if (!startDate || !endDate) return '';
   const [y, m, d1] = startDate.split('-');

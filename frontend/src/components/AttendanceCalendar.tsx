@@ -254,8 +254,8 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
               >
                 <span className="material-symbols-outlined text-title-md">chevron_left</span>
               </button>
-              <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface px-xs">
-                Календарь · {formatMonthLabel(month)}
+              <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface px-xs min-w-[144px] text-center whitespace-nowrap">
+                {formatMonthLabel(month)}
               </h2>
               <button
                 type="button"
@@ -272,7 +272,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
                 onClick={() => setSelectedMonth(currentMonthISO())}
                 className="h-8 px-sm rounded-sm border border-light-outline-variant dark:border-dark-outline-variant font-label text-label-sm hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high"
               >
-                Текущий месяц
+                Текущий
               </button>
             )}
             <span className="px-sm py-0.5 rounded-sm bg-light-surface-container-high dark:bg-dark-surface-container-high font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -284,9 +284,11 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
               </span>
             )}
           </div>
-          <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Рабочие дни считаются автоматически — отмечайте только отклонения. {isStaleMonth ? '' : sourceLabel}
-          </p>
+          {!isStaleMonth && sourceLabel && (
+            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {sourceLabel}
+            </p>
+          )}
         </div>
 
         {hasSalaryCalendar && (
@@ -307,28 +309,28 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
         </div>
       )}
 
-      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-        Нажмите на любой день, чтобы посмотреть выполненные работы, добавить заметку или отметить отклонение по графику.
-      </span>
+      <div className="flex flex-col gap-xs">
+        <div className="grid grid-cols-7 gap-xs" aria-hidden="true">
+          {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d, idx) => (
+            <div
+              key={d}
+              className={`h-7 rounded-sm border flex items-center justify-center font-label text-label-sm font-semibold uppercase tracking-wide ${
+                idx >= 5
+                  ? 'border-light-error/30 dark:border-dark-error/35 bg-light-error-container/50 dark:bg-dark-error-container/30 text-light-error dark:text-dark-error'
+                  : 'border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-high/80 dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              }`}
+            >
+              {d}
+            </div>
+          ))}
+        </div>
 
-      <div
-        className={`grid grid-cols-7 auto-rows-fr gap-xs transition-opacity ${isStaleMonth ? 'opacity-45 pointer-events-none' : ''}`}
-        role="grid"
-        aria-label="Дни месяца"
-        aria-busy={loading || isStaleMonth}
-      >
-        {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d, idx) => (
-          <div
-            key={d}
-            className={`text-center font-label text-label-sm ${
-              idx >= 5
-                ? 'text-light-error dark:text-dark-error'
-                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-            }`}
-          >
-            {d}
-          </div>
-        ))}
+        <div
+          className={`grid grid-cols-7 auto-rows-fr gap-xs transition-opacity ${isStaleMonth ? 'opacity-45 pointer-events-none' : ''}`}
+          role="grid"
+          aria-label="Дни месяца"
+          aria-busy={loading || isStaleMonth}
+        >
         {Array.from({ length: leadingBlanks }).map((_, i) => (
           <div key={`blank-${i}`} />
         ))}
@@ -432,6 +434,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ profile, month, currency }
             </button>
           );
         })}
+        </div>
       </div>
 
       {/* Day Detail Modal */}

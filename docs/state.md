@@ -5,10 +5,10 @@
 ---
 
 ###### Last updated
-Date: 2026-12-25 (Status: Verified — `v1.4.0` ready for commit, push, tag, and release on `AVP-Dev/obol` `main`)
+Date: 2026-12-25 (Status: Verified — `v1.4.1` released and pushed to `AVP-Dev/obol` `main`)
 
 **Current release & tags:**
-- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → `v1.2.0` (`bd8c27a`) → `v1.3.0` (`e8127bd`) → **`v1.4.0`**
+- `v1.0.0` (`bb20cb2`) → `v1.0.1` (`aafba2a`) → `v1.1.0` (`f2a0fba`) → `v1.1.1` (`338edfb`) → `v1.1.2` (`fc421f6`) → `v1.2.0` (`bd8c27a`) → `v1.3.0` (`e8127bd`) → `v1.4.0` (`d3dfd91`) → **`v1.4.1`**
 
 **Key results:**
 1. **Entrypoint, Domain & Security Fixes:**
@@ -44,7 +44,10 @@ Date: 2026-12-25 (Status: Verified — `v1.4.0` ready for commit, push, tag, and
    - Added range-based works export (`backend/internal/settings/export.go`, `GET /api/export/report`, `from`/`to` on `GET /api/export/csv`) producing standalone responsive HTML reports (strict CSP, XSS-escaped, print-to-PDF ready), plain text chat summaries, and CSV.
    - Added `frontend/src/components/WorksExportModal.tsx` and made `Выгрузка` always visible in `WorkHistoryPage.tsx` (both standalone and embedded in `TimesheetPage`), defaulting to the 1st and last day of the active month with native Web Share API support.
    - Grouped breakdown amounts cleanly in `frontend/src/components/PeriodStatsChart.tsx` to avoid orphan line wrapping at `1440px`.
-8. **Verification:**
+8. **Calendar & Compact Period Chart Polish (`v1.4.1`):**
+   - Removed the redundant `Календарь · ` prefix from the month header in `AttendanceCalendar.tsx`, fixed `min-w-[144px]` so navigation arrows stay aligned, trimmed extra helper prose, and styled `Пн–Вс` weekday labels as distinct pills (neutral for weekdays, subtle rose accent for weekends).
+   - Redesigned `PeriodStatsChart.tsx` to be compact and chart-first: single-row header with short period pill (`formatCompactPeriod`, e.g. `Июл – Дек 26`) opening collapsible `С`/`По` inputs, segmented `3м`/`6м`/`12м`/`Год` presets, merged summary + inline legend strip (`Раб.`/`Окл.`/`Нач.`), and definite-height (`h-[260px] md:h-[290px]`) stacked bar area with dashed guide lines.
+9. **Verification:**
    - `./scripts/verify-project.sh`: `passed: 6 required check(s), 0 warning(s)` (Go `vet`, `build`, `test -race`, TS `typecheck`, Vite `build`, `security-scan: clean`).
 
 **Work in progress:**
